@@ -1,0 +1,5 @@
+# Not shipped to the Raspberry Pi by `make deploy` (git archive skips these).
+week11-15/ export-ignore
+_incoming_*/ export-ignore
+Piezo_RevC_Circuits/ export-ignore
+docs/ export-ignore

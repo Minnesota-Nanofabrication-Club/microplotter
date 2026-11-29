@@ -1,4 +1,21 @@
 [book]
-title = "microplotterSWdocs"
-authors = ["Bear BlinSchauer"]
+title = "Microplotter Software"
+authors = ["UMN Nano Fab Club"]
+description = "Web UI, G-code generation, machine control and Raspberry Pi deployment for the nanofabClub microplotter."
 language = "en"
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/Minnesota-Nanofabrication-Club/microplotter"
+edit-url-template = "https://github.com/Minnesota-Nanofabrication-Club/microplotter/edit/main/docs/{path}"
+site-url = "/microplotter/"
+default-theme = "light"
+preferred-dark-theme = "navy"
+
+[output.html.search]
+enable = true
+limit-results = 20
+use-boolean-and = true

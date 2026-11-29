@@ -1,0 +1,10 @@
+# /etc/udev/rules.d/99-microplotter.rules — a stable /dev/grbl for the GRBL board,
+# whichever ttyUSBn / ttyACMn it enumerates as. Add your board's IDs if missing:
+#   udevadm info -a -n /dev/ttyUSB0 | grep -m2 -E 'idVendor|idProduct'
+# Arduino Uno / Mega (genuine, ATmega16U2 USB)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", SYMLINK+="grbl"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2a03", SYMLINK+="grbl"
+# CH340 clones
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="grbl"
+# FTDI FT232R
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="grbl"

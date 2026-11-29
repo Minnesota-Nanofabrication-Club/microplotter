@@ -5,8 +5,27 @@ build/
 dist/
 wheels/
 *.egg-info
+.pytest_cache/
 
 # Virtual environments
 .venv
 
-book
+# mdBook output (built by CI: .github/workflows/docs.yml)
+docs/book/
+
+# Local web-server data (make dev) and the deploy hook's revision stamp
+.dev-data/
+REVISION
+
+# Not part of this repo
+# - PCB / piezo driver hardware: lives in Andrew's repo (pending deletion here)
+Piezo_RevC_Circuits/
+_incoming_*/
+# - meeting decks and notes
+week11-15/
+
+# Editor / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/

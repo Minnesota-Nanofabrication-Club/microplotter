@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microplotter</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%233b82f6'/></svg>">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Microplotter</h1>
+  <span id="design-chip" class="chip empty" title="Loaded design">No design loaded</span>
+  <span class="spacer"></span>
+  <div class="dro" title="Head position in work coordinates (mm)">
+    <span class="axis">X</span><span id="dro-x" class="val">—</span>
+    <span class="axis">Y</span><span id="dro-y" class="val">—</span>
+  </div>
+  <span id="state-badge" class="badge" data-state="disconnected" title="Machine state">Disconnected</span>
+  <span id="link" class="link-dot" title="Connection to the Pi"></span>
+</header>
+
+<main class="layout">
+  <section class="views">
+    <div class="card preview-card" id="drop-zone">
+      <div class="card-head">
+        <h2>Preview</h2>
+        <span class="spacer"></span>
+        <label class="btn small"><input type="file" id="file-input" accept=".svg,image/svg+xml" hidden>Open SVG…</label>
+        <button class="btn small ghost" id="fit-btn" title="Fit the bed in view (double-click the preview)">Fit</button>
+      </div>
+      <div class="canvas-wrap"><canvas id="preview"></canvas><div id="drop-hint" class="drop-hint">Drop an SVG here or use “Open SVG…”</div></div>
+      <p id="summary" class="summary"></p>
+      <p id="warnings" class="warnings" hidden></p>
+    </div>
+
+    <div class="card camera-card" id="camera-card">
+      <div class="card-head">
+        <h2>Camera</h2>
+        <span id="camera-meta" class="muted"></span>
+        <span class="spacer"></span>
+        <label class="check"><input type="checkbox" id="cam-on" checked> Live</label>
+        <label class="check"><input type="checkbox" id="cam-cross" checked> Crosshair</label>
+        <a class="btn small ghost" id="cam-snap" href="/camera/snapshot.jpg" download="microplotter-snapshot.jpg">Snapshot</a>
+      </div>
+      <div class="camera-frame" id="camera-frame">
+        <img id="camera-img" alt="">
+        <div class="crosshair" id="crosshair"><span class="h"></span><span class="v"></span><span class="ring"></span></div>
+        <div class="camera-msg" id="camera-msg">Camera off</div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="side card">
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab active" data-tab="export">Export</button>
+      <button role="tab" class="tab" data-tab="machine">Machine</button>
+      <button role="tab" class="tab" data-tab="log">Log <span id="log-count" class="count" hidden></span></button>
+    </nav>
+
+    <!-- ============================== EXPORT ============================== -->
+    <div class="pane" id="tab-export">
+      <fieldset>
+        <legend>Profile</legend>
+        <div class="row"><select id="profile"></select><button class="btn" id="profile-load">Load</button></div>
+      </fieldset>
+
+      <form id="settings" autocomplete="off">
+        <fieldset>
+          <legend>Piezo</legend>
+          <label>Output
+            <select id="piezo-preset" title="Which GRBL output drives the piezo driver">
+              <option value="M3 S1000|M5">Spindle enable (M3 / M5)</option>
+              <option value="M8|M9">Coolant flood (M8 / M9)</option>
+              <option value="M7|M9">Coolant mist (M7 / M9)</option>
+              <option value="custom">Custom</option>
+            </select></label>
+          <label>On <input name="tool_on" type="text"></label>
+          <label>Off <input name="tool_off" type="text"></label>
+          <label>Dwell after on <span class="unit"><input name="tool_on_dwell" type="number" step="0.05" min="0" max="10">s</span></label>
+          <label>Dwell after off <span class="unit"><input name="tool_off_dwell" type="number" step="0.05" min="0" max="10">s</span></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Motion</legend>
+          <label>Draw feed <span class="unit"><input name="feed_rate" type="number" step="10" min="1">mm/min</span></label>
+          <label class="check"><input type="checkbox" id="rapid"> Travel with G0 rapids</label>
+          <label>Travel feed <span class="unit"><input name="travel_rate" type="number" step="50" min="1">mm/min</span></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Placement</legend>
+          <label>Scaling <select name="scale_mode"><option value="physical">Physical size (SVG units)</option><option value="fit">Fit to bed</option></select></label>
+          <label>Align <select name="align"><option value="page">Page corner at offset</option><option value="bbox">Design corner at offset</option></select></label>
+          <label>Scale <input name="scale" type="number" step="0.1" min="0.001"></label>
+          <label>Margin <span class="unit"><input name="margin" type="number" step="0.5" min="0">mm</span></label>
+          <label>Bed width <span class="unit"><input name="bed_width" type="number" step="1" min="1">mm</span></label>
+          <label>Bed height <span class="unit"><input name="bed_height" type="number" step="1" min="1">mm</span></label>
+          <label>Offset X <span class="unit"><input name="offset_x" type="number" step="0.5">mm</span></label>
+          <label>Offset Y <span class="unit"><input name="offset_y" type="number" step="0.5">mm</span></label>
+          <label class="check"><input type="checkbox" name="flip_y"> Flip Y (SVG down → machine up)</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Paths</legend>
+          <label>Group by <select name="group_by"><option value="layer">Layer</option><option value="color">Colour</option><option value="none">Nothing</option></select></label>
+          <div class="groups-label">Plot</div>
+          <div id="groups" class="groups"><span class="muted">Load a design to choose layers</span></div>
+          <label class="check"><input type="checkbox" name="pause_between_groups"> Pause (M0) between groups</label>
+          <label class="check"><input type="checkbox" name="optimize"> Optimise path order</label>
+          <label>Curve tolerance <span class="unit"><input name="tolerance" type="number" step="0.005" min="0.0001">mm</span></label>
+          <label>Join gaps under <span class="unit"><input name="join_tolerance" type="number" step="0.001" min="0">mm</span></label>
+          <label>Drop strokes under <span class="unit"><input name="min_path_length" type="number" step="0.01" min="0">mm</span></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Program</legend>
+          <label class="check"><input type="checkbox" name="home_first"> Home ($H) at start</label>
+          <label class="check"><input type="checkbox" name="return_to_origin"> Return to origin at end</label>
+          <label>Decimals <input name="decimals" type="number" step="1" min="0" max="6"></label>
+          <label class="stack">Extra start G-code <textarea name="preamble" rows="2"></textarea></label>
+          <label class="stack">Extra end G-code <textarea name="postamble" rows="2"></textarea></label>
+        </fieldset>
+      </form>
+      <div class="sticky-actions">
+        <a class="btn primary" id="download" href="/api/job.gcode">Download G-code</a>
+      </div>
+    </div>
+
+    <!-- ============================== MACHINE ============================== -->
+    <div class="pane" id="tab-machine" hidden>
+      <fieldset>
+        <legend>Connection</legend>
+        <label>Board
+          <select id="kind"><option value="grbl">GRBL (USB / UART)</option><option value="duet">Duet 3 (Ethernet)</option></select></label>
+        <div class="grbl-only">
+          <label>Port <span class="row"><select id="port"></select><button type="button" class="btn icon" id="ports-refresh" title="Rescan serial ports">↻</button></span></label>
+          <label>Baud <select id="baud"><option>115200</option><option>250000</option><option>57600</option><option>38400</option><option>9600</option></select></label>
+        </div>
+        <div class="duet-only" hidden>
+          <label>Host <input id="duet-host" type="text" placeholder="192.168.1.50"></label>
+          <label>Password <input id="duet-pass" type="password" placeholder="(none)"></label>
+        </div>
+        <button class="btn primary wide" id="connect-btn">Connect</button>
+        <p id="machine-info" class="muted small"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Job</legend>
+        <div class="grid2">
+          <button class="btn run" id="run-btn" data-needs="idle" title="Send the current design to the machine (starts from work X0 Y0)">▶ Run job</button>
+          <button class="btn stop" id="stop-btn" data-needs="connected" title="Stop the job and switch the piezo off">■ Stop</button>
+          <button class="btn" data-action="pause" data-needs="connected" title="Feed hold: decelerate and pause">❚❚ Pause</button>
+          <button class="btn" data-action="resume" data-needs="connected" title="Continue after a pause or an M0 stop between groups">⏵ Resume</button>
+        </div>
+        <div class="progress"><div id="progress-bar"></div><span id="progress-text"></span></div>
+        <p class="muted small">Resume also continues after an M0 pause between groups.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Jog</legend>
+        <div class="jog">
+          <div class="pad">
+            <button data-jog="-1,1">↖</button><button data-jog="0,1">↑</button><button data-jog="1,1">↗</button>
+            <button data-jog="-1,0">←</button><button class="jog-stop" id="jog-stop" title="Cancel jog (Esc)">■</button><button data-jog="1,0">→</button>
+            <button data-jog="-1,-1">↙</button><button data-jog="0,-1">↓</button><button data-jog="1,-1">↘</button>
+          </div>
+          <div class="jog-opts">
+            <label>Step <span class="unit"><input id="jog-step" type="number" step="0.01" min="0.001" max="100" value="1">mm</span></label>
+            <div class="presets" id="jog-presets"></div>
+            <label>Feed <span class="unit"><input id="jog-feed" type="number" step="50" min="1" max="10000" value="500">mm/min</span></label>
+          </div>
+        </div>
+        <p class="muted small">Keyboard: arrow keys jog, Shift = 10× step, Esc cancels.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Machine</legend>
+        <div class="grid2">
+          <button class="btn" data-action="unlock" data-needs="idle" title="Clear an alarm without homing. Only if you know where the head is.">Unlock</button>
+          <button class="btn" data-action="home" data-needs="idle" title="Run the homing cycle">Home</button>
+          <button class="btn" data-action="zero" data-needs="idle" title="Make the current position work X0 Y0; jobs start here">Set XY zero here</button>
+          <button class="btn" data-action="origin" data-needs="idle" title="Move to work X0 Y0">Go to XY zero</button>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Console</legend>
+        <form id="console" class="row"><input id="console-input" type="text" placeholder="G-code or $ command, Enter to send" data-needs="idle"><button class="btn" data-needs="idle">Send</button></form>
+      </fieldset>
+    </div>
+
+    <!-- ============================== LOG ============================== -->
+    <div class="pane" id="tab-log" hidden>
+      <div class="row log-tools"><span class="muted small">Newest at the bottom</span><span class="spacer"></span><button class="btn small ghost" id="log-clear">Clear view</button></div>
+      <ol id="log" class="log"></ol>
+    </div>
+  </aside>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<script src="/static/app.js" type="module"></script>
+</body>
+</html>

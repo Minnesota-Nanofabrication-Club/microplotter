@@ -1,0 +1,39 @@
+# Machine profile for the microplotter (GRBL 1.1 on an Arduino CNC shield).
+# Field names match clientSide.gcode.PlotSettings. Load with:
+#   microplotter-gcode export design.svg --profile profiles/microplotter.toml
+# CLI options override anything set here.
+
+# --- Piezo --------------------------------------------------------------
+# Which shield output drives the piezo driver is not decided yet.
+#   Spindle enable pin:  tool_on = "M3 S1000"   tool_off = "M5"
+#   Coolant (flood):     tool_on = "M8"         tool_off = "M9"
+#   Coolant (mist):      tool_on = "M7"         tool_off = "M9"
+tool_on = "M3 S1000"
+tool_off = "M5"
+tool_on_dwell = 0.0     # s to let the droplet stream start before moving
+tool_off_dwell = 0.0
+
+# --- Motion (mm/min) ----------------------------------------------------
+feed_rate = 200.0
+# travel_rate = 1000.0  # omit to use G0 rapids at the $110/$111 max rates
+
+# --- Bed and placement (mm) ---------------------------------------------
+bed_width = 100.0
+bed_height = 100.0
+scale_mode = "physical" # "physical" = true SVG size, "fit" = fill the bed
+align = "page"          # physical mode: "page" corner or design "bbox" at the offset
+scale = 1.0
+margin = 2.0            # fit mode only
+offset_x = 0.0
+offset_y = 0.0
+flip_y = true
+
+# --- Paths --------------------------------------------------------------
+tolerance = 0.01
+group_by = "layer"      # "layer", "color" or "none"
+pause_between_groups = true
+optimize = true
+
+# --- Program ------------------------------------------------------------
+home_first = false
+return_to_origin = true
