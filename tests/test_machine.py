@@ -81,7 +81,7 @@ def test_service_connect_command_and_job():
         svc.run_job(["G21", "G1 X3 Y3 F3000", "G1 X4 Y3"], "t")
         assert wait_for(lambda: svc.job and svc.job["result"] == "complete")
         kinds = {e for e, _ in events}
-        assert {"connection", "status", "log", "busy", "job", "progress"} <= kinds
+        assert {"connection", "status", "log", "busy", "job"} <= kinds
         with pytest.raises(ValueError):
             svc.action("explode")
     finally:

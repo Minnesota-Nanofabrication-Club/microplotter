@@ -1,24 +1,109 @@
-"""Web UI served from the Raspberry Pi: ``microplotter-web`` / ``python -m clientSide.web``.
+"""The browser user interface, served by the Raspberry Pi.
 
-    uv run microplotter-web                         # on the Pi (port 80 via systemd)
-    uv run microplotter-web --port 8000 --camera test --reload   # laptop development
+The application is a Flask app created by :func:`create_app`. It renders one
+page (``templates/index.html``) and serves a JSON API (:mod:`.api`) that the
+page's scripts call. The design, plot settings, machine connection and camera
+live in the server process, so every browser that opens the page shows and
+controls the same machine.
+
+Run it with ``microplotter-web`` (see :func:`main`).
 """
 
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
 import os
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+from flask import Flask
+from flask_bootstrap import Bootstrap5
+
+from clientSide.camera import Camera
+from clientSide.machine import MachineService
+from clientSide.machine.gpio import PanelIO
+from clientSide.web.design import Design
+from clientSide.web.settings_form import PIEZO_PRESETS, SECTIONS
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def app_version() -> str:
+    """The deployed git revision if known, otherwise the package version."""
+    stamp = REPO_ROOT / "REVISION"
+    if stamp.is_file():
+        return stamp.read_text().strip()
+    try:
+        return version("microplotter")
+    except PackageNotFoundError:
+        return "dev"
+
+
+def default_data_dir() -> Path:
+    """Where settings and the last design are stored: ``$MICROPLOTTER_DATA`` or ``~/.local/share/microplotter``."""
+    return Path(os.environ.get("MICROPLOTTER_DATA", Path.home() / ".local/share/microplotter"))
+
+
+def default_profiles_dir() -> Path:
+    """Machine profiles: ``$MICROPLOTTER_PROFILES`` or the repository's ``profiles/`` directory."""
+    return Path(os.environ.get("MICROPLOTTER_PROFILES", REPO_ROOT / "profiles"))
+
+
+def create_app(
+    *,
+    service: MachineService | None = None,
+    camera: Camera | None = None,
+    data_dir: Path | None = None,
+    profiles_dir: Path | None = None,
+    gpio: bool = True,
+) -> Flask:
+    """Create the Flask application and the objects it shares between requests.
+
+    Every argument has a production default; tests pass their own.
+    """
+    app = Flask(__name__)
+    app.config.update(BOOTSTRAP_SERVE_LOCAL=True, MAX_CONTENT_LENGTH=20 * 1024 * 1024)
+    Bootstrap5(app)
+
+    profiles = profiles_dir or default_profiles_dir()
+    app.extensions["microplotter"] = {
+        "service": service or MachineService(),
+        "camera": camera or Camera(),
+        "design": Design(data_dir or default_data_dir(), profiles / "microplotter.toml"),
+        "profiles_dir": profiles,
+        "version": app_version(),
+    }
+    if gpio:
+        machine = app.extensions["microplotter"]["service"]
+        panel = PanelIO(on_stop=machine.reset)
+        machine.subscribe(lambda event, data: panel.show_state(data.state) if event == "status" else None)
+
+    from clientSide.web.api import api, pages
+
+    app.register_blueprint(pages)
+    app.register_blueprint(api, url_prefix="/api")
+    app.jinja_env.globals.update(
+        settings_sections=SECTIONS,
+        piezo_presets=PIEZO_PRESETS,
+        app_version=app.extensions["microplotter"]["version"],
+    )
+    return app
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="microplotter-web", description="Microplotter web server")
-    p.add_argument("--host", default=os.environ.get("MICROPLOTTER_HOST", "0.0.0.0"))
-    p.add_argument("--port", type=int, default=int(os.environ.get("MICROPLOTTER_PORT", "8000")))
-    p.add_argument("--camera", help="rpicam | v4l2 | test | none | auto (default: $MICROPLOTTER_CAMERA or auto)")
-    p.add_argument("--data", help="where settings and the last design are kept (default: $MICROPLOTTER_DATA)")
-    p.add_argument("--reload", action="store_true", help="restart when source files change (development)")
-    args = p.parse_args(argv)
+    """Command-line entry point ``microplotter-web``."""
+    parser = argparse.ArgumentParser(prog="microplotter-web", description="Serve the microplotter web interface.")
+    parser.add_argument("--host", default=os.environ.get("MICROPLOTTER_HOST", "0.0.0.0"),
+                        help="address to listen on (default: all interfaces)")
+    parser.add_argument("--port", type=int, default=int(os.environ.get("MICROPLOTTER_PORT", "8000")),
+                        help="TCP port (default: 8000)")
+    parser.add_argument("--camera", help="initial camera source: auto, none, test, rpicam:N or v4l2:/dev/videoN")
+    parser.add_argument("--data", help="directory for settings and the last design")
+    parser.add_argument("--debug", action="store_true",
+                        help="use Flask's development server with automatic reloading")
+    args = parser.parse_args(argv)
 
     if args.camera:
         os.environ["MICROPLOTTER_CAMERA"] = args.camera
@@ -26,7 +111,15 @@ def main(argv: list[str] | None = None) -> None:
         os.environ["MICROPLOTTER_DATA"] = args.data
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    import uvicorn
+    app = create_app()
+    shared = app.extensions["microplotter"]
+    atexit.register(shared["camera"].close)
+    atexit.register(shared["service"].shutdown)
 
-    uvicorn.run("clientSide.web.server:create_app", factory=True, host=args.host, port=args.port,
-                reload=args.reload, reload_dirs=[os.path.dirname(os.path.dirname(__file__))] if args.reload else None)
+    if args.debug:
+        app.run(host=args.host, port=args.port, debug=True, threaded=True)
+    else:
+        from waitress import serve
+
+        # Camera streams hold a thread each for as long as they are open.
+        serve(app, host=args.host, port=args.port, threads=16, channel_timeout=30, ident="microplotter")

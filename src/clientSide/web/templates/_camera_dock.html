@@ -1,0 +1,25 @@
+{# Camera dock: a camera attached to the Pi, or a network stream URL opened directly by the browser. #}
+<aside class="dock dock-camera" id="dock-camera">
+  <header class="dock-title">Camera <button class="dock-close" data-command="toggle-camera" title="Hide the camera (View › Camera)"><i class="bi bi-x-lg"></i></button></header>
+  <div class="dock-body">
+    <div class="camera-controls">
+      <select class="form-select form-select-sm" id="camera-source" title="Choose a camera attached to the Pi, or a network stream"></select>
+      <button class="btn btn-sm btn-outline-secondary" id="camera-refresh" title="Rescan cameras"><i class="bi bi-arrow-clockwise"></i></button>
+      <button class="btn btn-sm btn-outline-secondary camera-toggle" id="camera-toggle" title="Start or stop the live view">Start</button>
+    </div>
+    <input class="form-control form-control-sm font-monospace" id="camera-url" hidden spellcheck="false"
+           placeholder="http://host:8080/stream.mjpg" title="Address of a Motion-JPEG stream over HTTP">
+    <div class="camera-view" id="camera-view">
+      <img id="camera-image" alt="" hidden>
+      <div class="crosshair" id="crosshair" hidden><span class="crosshair-h"></span><span class="crosshair-v"></span></div>
+      <span class="camera-message" id="camera-message">Camera off</span>
+    </div>
+    <div class="camera-tools">
+      <label class="form-check" title="Show a crosshair at the image centre to line the head up">
+        <input class="form-check-input" type="checkbox" id="camera-crosshair" checked>
+        <span class="form-check-label">Crosshair</span>
+      </label>
+      <button class="btn btn-sm btn-outline-secondary" id="camera-snapshot" title="Save the current frame as an image">Snapshot…</button>
+    </div>
+  </div>
+</aside>

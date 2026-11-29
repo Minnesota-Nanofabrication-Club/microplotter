@@ -1,12 +1,13 @@
-"""Polylines → GRBL G-code.
+"""Polylines to G-code.
 
 The microplotter keeps Z fixed and dispenses with a piezo that is switched on
-for every stroke and off for every travel move. Which GRBL output drives the
-piezo is a machine detail, so the on/off commands live in :class:`PlotSettings`
-(default: spindle enable, ``M3 S1000`` / ``M5``).
+for every stroke and off for every travel move. Which controller output drives
+the piezo is a machine detail, so the on/off commands are part of
+:class:`PlotSettings` (default: spindle enable, ``M3 S1000`` / ``M5``).
 
-Pipeline: place the SVG on the bed (physical units or fit-to-bed) → split into
-groups (layer / colour) → order paths to minimise travel → emit G-code.
+A job is built in four steps: place the SVG on the bed (physical size or fit
+to the bed), split it into groups (layer or colour), order the paths to reduce
+travel, and emit G-code.
 """
 
 from __future__ import annotations
@@ -27,52 +28,80 @@ SCALE_MODES = ("physical", "fit")
 ALIGN_MODES = ("page", "bbox")
 GROUP_MODES = ("layer", "color", "none")
 
-# Used only for the time estimate when travel moves are G0 rapids.
+# Assumed G0 speed, used only to estimate the job time.
 RAPID_ESTIMATE_MM_MIN = 1000.0
 
 
 @dataclass
 class PlotSettings:
-    """Everything that controls an export. Lengths in mm, rates in mm/min."""
+    """Everything that controls an export. Lengths are in mm, rates in mm/min, times in s.
 
-    # Motion
+    Motion
+        ``feed_rate``: speed while dispensing. ``travel_rate``: speed of travel
+        moves, or None to use G0 rapids at the machine's maximum rate ($110/$111).
+
+    Piezo
+        ``tool_on`` / ``tool_off``: G-code that switches the dispenser (GRBL:
+        ``M3``/``M5`` drive the spindle-enable pin, ``M8``/``M9`` the coolant pin).
+        ``tool_on_dwell`` / ``tool_off_dwell``: pause after switching, before moving.
+
+    Placement
+        ``scale_mode``: ``physical`` keeps the SVG's units, ``fit`` scales the
+        design to the bed minus ``margin``. ``scale``: extra multiplier in physical
+        mode. ``align``: in physical mode, whether the SVG ``page`` corner or the
+        design's ``bbox`` corner is placed at (``offset_x``, ``offset_y``).
+        ``bed_width`` / ``bed_height``: usable travel. ``flip_y``: mirror Y,
+        because SVG's Y axis points down and the machine's points up.
+
+    Paths
+        ``tolerance``: maximum curve-flattening error on the bed. ``group_by``:
+        ``layer``, ``color`` or ``none``. ``include``: groups to plot (empty means
+        all). ``pause_between_groups``: emit M0 between groups; cycle start
+        resumes. ``optimize``: reorder and reverse paths to shorten travel.
+        ``join_tolerance``: consecutive paths closer than this are drawn without
+        switching the dispenser off. ``min_path_length``: drop shorter strokes.
+
+    Program
+        ``decimals``: digits after the point in coordinates. ``home_first``: emit
+        ``$H`` first (requires homing switches, ``$22=1``). ``return_to_origin``:
+        travel to X0 Y0 at the end. ``preamble`` / ``postamble``: extra G-code
+        lines after the header and before the program end.
+    """
+
     feed_rate: float = 200.0
-    travel_rate: float | None = None  # None → G0 rapids at the machine's $110/$111 max
+    travel_rate: float | None = None
 
-    # Piezo (tool) control. GRBL M3/M5 = spindle enable pin, M8/M9 = coolant pin.
     tool_on: str = "M3 S1000"
     tool_off: str = "M5"
-    tool_on_dwell: float = 0.0  # s to wait after switching on, before moving
-    tool_off_dwell: float = 0.0  # s to wait after switching off, before travelling
+    tool_on_dwell: float = 0.0
+    tool_off_dwell: float = 0.0
 
-    # Placement
-    scale_mode: str = "physical"  # physical: honour SVG units; fit: fill the bed
-    scale: float = 1.0  # extra multiplier, physical mode only
-    align: str = "page"  # physical mode: page corner or design bbox goes to the offset
+    scale_mode: str = "physical"
+    scale: float = 1.0
+    align: str = "page"
     bed_width: float = 100.0
     bed_height: float = 100.0
-    margin: float = 0.0  # fit mode: keep this far from the bed edges
+    margin: float = 0.0
     offset_x: float = 0.0
     offset_y: float = 0.0
-    flip_y: bool = True  # SVG Y points down, machine Y points up
+    flip_y: bool = True
 
-    # Paths
-    tolerance: float = 0.01  # max curve-flattening error on the bed
+    tolerance: float = 0.01
     group_by: str = "layer"
-    include: list[str] = field(default_factory=list)  # empty → every group
-    pause_between_groups: bool = True  # M0 between groups, resume with cycle start
-    optimize: bool = True  # reorder/reverse paths to shorten travel
-    join_tolerance: float = 0.005  # paths closer than this are drawn without lifting
-    min_path_length: float = 0.0  # drop strokes shorter than this
+    include: list[str] = field(default_factory=list)
+    pause_between_groups: bool = True
+    optimize: bool = True
+    join_tolerance: float = 0.005
+    min_path_length: float = 0.0
 
-    # Program
     decimals: int = 3
-    home_first: bool = False  # emit $H at the start (needs homing switches, $22=1)
+    home_first: bool = False
     return_to_origin: bool = True
-    preamble: str = ""  # extra G-code lines after the standard header
-    postamble: str = ""  # extra G-code lines before program end
+    preamble: str = ""
+    postamble: str = ""
 
     def validate(self) -> None:
+        """Raise ``ValueError`` describing the first invalid setting."""
         if self.scale_mode not in SCALE_MODES:
             raise ValueError(f"scale_mode must be one of {SCALE_MODES}")
         if self.align not in ALIGN_MODES:
@@ -99,6 +128,7 @@ class PlotSettings:
             raise ValueError("tool_on and tool_off commands are required")
 
     def to_dict(self) -> dict:
+        """The settings as a plain dict (the format of profiles and the web API)."""
         return dataclasses.asdict(self)
 
     @classmethod
@@ -115,16 +145,18 @@ class PlotSettings:
 
     @classmethod
     def from_toml(cls, path: str | PathLike[str]) -> PlotSettings:
+        """Load settings from a TOML profile such as ``profiles/microplotter.toml``."""
         with open(path, "rb") as fh:
             return cls.from_dict(tomllib.load(fh))
 
     def replace(self, **changes) -> PlotSettings:
+        """A copy with some fields changed."""
         return dataclasses.replace(self, **changes)
 
 
 @dataclass
 class Toolpath:
-    """A stroke in machine coordinates, in the order it will be plotted."""
+    """A stroke in machine coordinates, in plot order, with the group it belongs to and its colour."""
 
     group: str
     color: str
@@ -133,22 +165,31 @@ class Toolpath:
 
 @dataclass
 class PlotJob:
+    """The result of an export: the G-code, the toolpaths for the preview, and statistics.
+
+    ``bounds`` is (min_x, min_y, max_x, max_y) of the toolpaths in machine
+    coordinates, or None for an empty job. Lengths are in mm, the estimate in s.
+    """
+
     gcode: list[str]
     toolpaths: list[Toolpath]
     groups: list[str]
-    bounds: tuple[float, float, float, float] | None  # machine coords
+    bounds: tuple[float, float, float, float] | None
     draw_length: float
     travel_length: float
     estimated_seconds: float
     warnings: list[str]
 
     def text(self) -> str:
+        """The G-code as one string."""
         return "\n".join(self.gcode) + "\n"
 
     def write(self, path: str | PathLike[str]) -> None:
+        """Write the G-code to a file."""
         Path(path).write_text(self.text(), encoding="ascii")
 
     def summary(self) -> str:
+        """One line describing the job: paths, groups, extent, lengths and estimated time."""
         if self.bounds is None:
             return "empty job (no paths)"
         x0, y0, x1, y1 = self.bounds
@@ -159,9 +200,6 @@ class PlotJob:
             f"draw {self.draw_length:.1f} mm, travel {self.travel_length:.1f} mm; "
             f"≈{mins}m{secs:02d}s"
         )
-
-
-# ---------------------------------------------------------------- public API
 
 
 def svg_to_gcode(path: str | PathLike[str], settings: PlotSettings | None = None) -> PlotJob:
@@ -187,10 +225,13 @@ def flatten_tolerance(doc: SvgDocument, settings: PlotSettings) -> float:
 
 
 def build_job(doc: SvgDocument, settings: PlotSettings, source: str = "") -> PlotJob:
+    """Build the G-code job for an already parsed SVG.
+
+    ``source`` is the file name written into the G-code header.
+    """
     settings.validate()
     warnings = list(doc.warnings)
 
-    # Group (document order), then filter.
     groups: dict[str, list[Polyline]] = {}
     for pl in doc.polylines:
         groups.setdefault(group_key(pl, settings.group_by), []).append(pl)
@@ -238,11 +279,8 @@ def build_job(doc: SvgDocument, settings: PlotSettings, source: str = "") -> Plo
     )
 
 
-# --------------------------------------------------------------- placement
-
-
 def _placement(doc: SvgDocument, s: PlotSettings) -> tuple[float, float, float]:
-    """Return (scale, tx, ty) so that machine = (scale*x + tx, ±scale*y + ty)."""
+    """Return (scale, tx, ty) such that machine = (scale·x + tx, ±scale·y + ty)."""
     bounds = doc.bounds()
 
     if s.scale_mode == "fit":
@@ -252,7 +290,7 @@ def _placement(doc: SvgDocument, s: PlotSettings) -> tuple[float, float, float]:
         avail_w, avail_h = s.bed_width - 2 * s.margin, s.bed_height - 2 * s.margin
         w, h = x1 - x0, y1 - y0
         scale = min(avail_w / w if w > 0 else math.inf, avail_h / h if h > 0 else math.inf)
-        if math.isinf(scale):  # a single point
+        if math.isinf(scale):  # the design is a single point
             scale = 1.0
         left = s.margin + (avail_w - w * scale) / 2 + s.offset_x
         bottom = s.margin + (avail_h - h * scale) / 2 + s.offset_y
@@ -274,11 +312,14 @@ def _placement(doc: SvgDocument, s: PlotSettings) -> tuple[float, float, float]:
 
 
 class PlacedDoc:
+    """Maps document coordinates to machine coordinates for given settings."""
+
     def __init__(self, doc: SvgDocument, settings: PlotSettings) -> None:
         self.scale, self.tx, self.ty = _placement(doc, settings)
         self.sy = -self.scale if settings.flip_y else self.scale
 
     def map(self, pl: Polyline) -> list[Point]:
+        """A polyline's points in machine coordinates."""
         return [(self.scale * x + self.tx, self.sy * y + self.ty) for x, y in pl.points]
 
 
@@ -288,9 +329,6 @@ def _group_color(polylines: list[Polyline]) -> str:
     for pl in polylines:
         counts[pl.color] = counts.get(pl.color, 0) + 1
     return max(counts, key=counts.__getitem__)
-
-
-# ------------------------------------------------------------- path order
 
 
 def order_paths(paths: list[list[Point]], start: Point = (0.0, 0.0)) -> list[list[Point]]:
@@ -328,11 +366,13 @@ def order_paths(paths: list[list[Point]], start: Point = (0.0, 0.0)) -> list[lis
 
 
 def _is_closed(path: list[Point]) -> bool:
+    """True if a path ends where it starts."""
     return len(path) > 2 and math.dist(path[0], path[-1]) < 1e-9
 
 
 def _rotate_loop(path: list[Point], pos: Point) -> list[Point]:
-    ring = path[:-1]  # drop the duplicated closing point
+    """Rotate a closed path to start at the vertex nearest ``pos``."""
+    ring = path[:-1]
     pts = np.array(ring, dtype=float)
     k = int(np.argmin(np.hypot(pts[:, 0] - pos[0], pts[:, 1] - pos[1])))
     rotated = ring[k:] + ring[:k]
@@ -340,10 +380,12 @@ def _rotate_loop(path: list[Point], pos: Point) -> list[Point]:
 
 
 def _length(path: list[Point]) -> float:
+    """Length of a path in mm."""
     return sum(math.dist(a, b) for a, b in zip(path, path[1:]))
 
 
 def _bounds(toolpaths: list[Toolpath]) -> tuple[float, float, float, float] | None:
+    """(min_x, min_y, max_x, max_y) of all toolpaths, or None if there are none."""
     xs = [x for tp in toolpaths for x, _ in tp.points]
     ys = [y for tp in toolpaths for _, y in tp.points]
     if not xs:
@@ -351,32 +393,34 @@ def _bounds(toolpaths: list[Toolpath]) -> tuple[float, float, float, float] | No
     return min(xs), min(ys), max(xs), max(ys)
 
 
-# ---------------------------------------------------------------- emission
-
-
 class _Emitter:
+    """Writes G-code for a sequence of toolpaths and accumulates lengths and time."""
+
     def __init__(self, settings: PlotSettings) -> None:
         self.s = settings
         self.lines: list[str] = []
         self.pos: Point = (0.0, 0.0)
         self.tool_on = False
-        self.feed: float | None = None  # last F word emitted
+        self.feed: float | None = None
         self.draw_len = 0.0
         self.travel_len = 0.0
         self.seconds = 0.0
 
     def num(self, v: float) -> str:
+        """A coordinate with the configured number of decimals and no trailing zeros."""
         text = f"{v:.{self.s.decimals}f}"
         if "." in text:
             text = text.rstrip("0").rstrip(".")
         return "0" if text in ("-0", "") else text
 
     def xy(self, p: Point) -> str:
+        """The X and Y words for a point."""
         return f"X{self.num(p[0])} Y{self.num(p[1])}"
 
     def emit(
         self, toolpaths: list[Toolpath], source: str, bounds, scale: float
     ) -> tuple[list[str], float, float, float]:
+        """Write the whole program. Returns (lines, draw length, travel length, seconds)."""
         s = self.s
         L = self.lines
         L.append("; microplotter G-code for GRBL")
@@ -412,6 +456,7 @@ class _Emitter:
         return L, self.draw_len, self.travel_len, self.seconds
 
     def stroke(self, points: list[Point]) -> None:
+        """Draw one path, travelling to its start and switching the dispenser on unless it continues the previous path."""
         s = self.s
         joined = self.tool_on and math.dist(self.pos, points[0]) <= s.join_tolerance
         if not joined:
@@ -434,6 +479,7 @@ class _Emitter:
             self.pos = p
 
     def travel(self, p: Point) -> None:
+        """Move to ``p`` without dispensing."""
         dist = math.dist(self.pos, p)
         if dist < 1e-9:
             return
@@ -449,16 +495,19 @@ class _Emitter:
         self.pos = p
 
     def switch_off(self) -> None:
+        """Switch the dispenser off if it is on."""
         if self.tool_on:
             self.lines.append(self.s.tool_off)
             self.tool_on = False
             self.dwell(self.s.tool_off_dwell)
 
     def dwell(self, seconds: float) -> None:
+        """Pause for ``seconds`` (G4)."""
         if seconds > 0:
             self.lines.append(f"G4 P{self.num(seconds)}")
             self.seconds += seconds
 
 
 def _user_lines(block: str) -> list[str]:
+    """The non-empty lines of a user-supplied G-code block."""
     return [ln.strip() for ln in block.splitlines() if ln.strip()]

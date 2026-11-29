@@ -1,4 +1,4 @@
-"""Central widget: toolpath preview beside the export and machine panels."""
+"""Central widget of the desktop app: the toolpath preview beside the Export and Machine tabs."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ from clientSide.ui.preview import PreviewView
 
 
 def _saved_settings() -> PlotSettings:
+    """Plot settings saved by the previous session, or the defaults."""
     raw = config.settings().value("plot/settings", "", str)
     try:
         return PlotSettings.from_dict(json.loads(raw)) if raw else PlotSettings()
@@ -36,6 +37,8 @@ def _saved_settings() -> PlotSettings:
 
 
 class CentralWidget(QWidget):
+    """Holds the loaded design and builds the job from it; ``status_message`` reports to the status bar."""
+
     status_message = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -94,7 +97,6 @@ class CentralWidget(QWidget):
         tabs.setMinimumWidth(360)
         tabs.setDocumentMode(False)
 
-        # Preview card: header row, the view, then the job summary underneath.
         card = QFrame()
         card.setObjectName("preview_card")
         card_layout = QVBoxLayout(card)
@@ -124,9 +126,8 @@ class CentralWidget(QWidget):
         self.preview.set_bed(settings.bed_width, settings.bed_height)
         self._update_actions()
 
-    # ------------------------------------------------------------- design
-
     def load_svg(self, path: str | Path) -> None:
+        """Load an SVG file and show its job."""
         path = Path(path)
         try:
             doc = load_svg(path, self.export_panel.settings().tolerance)
@@ -144,6 +145,7 @@ class CentralWidget(QWidget):
         self._rebuild(refit=True)
 
     def _doc_for(self, settings: PlotSettings) -> SvgDocument:
+        """The design parsed finely enough for the current scale."""
         doc = self._docs.get(settings.tolerance) or self._load_cached(settings.tolerance)
         tolerance = flatten_tolerance(doc, settings)
         if tolerance < settings.tolerance:
@@ -151,6 +153,7 @@ class CentralWidget(QWidget):
         return doc
 
     def _load_cached(self, tolerance: float) -> SvgDocument:
+        """Parse the design at a tolerance, keeping a few results."""
         assert self._svg_path is not None
         if len(self._docs) > 4:
             self._docs.clear()
@@ -159,11 +162,13 @@ class CentralWidget(QWidget):
 
     @Slot(object)
     def _settings_changed(self, settings: PlotSettings) -> None:
+        """Save the settings and rebuild the job."""
         config.settings().setValue("plot/settings", json.dumps(settings.to_dict()))
         self.preview.set_bed(settings.bed_width, settings.bed_height)
         self._rebuild()
 
     def _rebuild(self, refit: bool = False) -> None:
+        """Rebuild the job and update the preview, summary and warnings."""
         if self._svg_path is None:
             return
         settings = self.export_panel.settings()
@@ -192,13 +197,13 @@ class CentralWidget(QWidget):
         self._update_actions()
 
     def _update_actions(self) -> None:
+        """Enable Export only when there is something to export."""
         has_job = self._job is not None and bool(self._job.toolpaths)
         self.export_button.setEnabled(has_job)
 
-    # ------------------------------------------------------------- output
-
     @Slot()
     def export_gcode(self) -> None:
+        """Ask for a file name and write the G-code."""
         if self._job is None or self._svg_path is None:
             self.status_message.emit("Open an SVG design first")
             return
@@ -215,6 +220,7 @@ class CentralWidget(QWidget):
 
     @Slot()
     def run_on_machine(self) -> None:
+        """Confirm, then send the job to the machine."""
         job = self._job
         if job is None or not job.toolpaths:
             self.status_message.emit("Open an SVG design first")

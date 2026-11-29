@@ -1,0 +1,76 @@
+{# Help › User guide. Section ids are used by the Help menu to jump to a section. #}
+<p>Hover over any button or field to see a short description of it.</p>
+
+<h3 id="guide-quick">Quick start</h3>
+<ol>
+  <li><b>File › Open SVG…</b> (Ctrl+O) and choose a design, or drop an SVG file on the preview. The preview shows the toolpaths on the bed.</li>
+  <li>On the <b>Export</b> tab, set the size and placement. The preview updates as the settings change.</li>
+  <li>On the <b>Machine</b> tab, choose the serial port and click <b>Connect</b>.</li>
+  <li>Click <b>Home</b>, or <b>Unlock</b> if the machine has no limit switches.</li>
+  <li>Use the jog pad and the camera to move the head to where the design should start, then click <b>Set XY zero here</b>.</li>
+  <li>Click <b>Run job</b>.</li>
+</ol>
+
+<h3 id="guide-preview">Preview</h3>
+<p>The preview shows the design in machine coordinates (mm), with X to the right and Y up. The short red and green
+lines are the +X and +Y axes at the work origin (X0 Y0). Each group (layer or colour) is drawn in its own colour;
+dashed grey lines are travel moves. Scroll to zoom, drag to pan, and double-click or press Ctrl+0 to fit the bed.
+While connected, a red circle shows the position of the head.</p>
+
+<h3 id="guide-export">Export tab</h3>
+<ul>
+  <li><b>Piezo</b>: the G-code that switches the dispenser on and off, and how long to wait after each.</li>
+  <li><b>Motion</b>: speed while dispensing (draw feed) and between paths (travel).</li>
+  <li><b>Placement</b>: <i>Physical SVG size</i> plots at the size set in the SVG; <i>Fit to bed</i> scales the design
+    to fill the bed, minus the margin. The offset shifts the design from the work origin.</li>
+  <li><b>Paths</b>: split the design by layer or colour, untick groups to skip them, and optionally pause between
+    groups (M0), for example to change ink.</li>
+  <li><b>Export G-code…</b> (Ctrl+E) downloads a <code>.gcode</code> file, which can also be sent with
+    <code>microplotter-gcode send</code>.</li>
+</ul>
+<p>Settings are stored on the Pi and shared by every browser connected to it.
+<b>File › Load machine profile…</b> replaces them with a profile from the <code>profiles/</code> directory.</p>
+
+<h3 id="guide-machine">Machine tab</h3>
+<ul>
+  <li><b>Connection</b>: GRBL normally runs at 115200 baud. The port <code>/dev/grbl</code> always refers to the
+    Arduino; <code>sim</code> connects to a simulated machine. <i>State</i> and the position update while connected.</li>
+  <li><b>Home ($H)</b> finds the limit switches. After a reset or an error GRBL may report <i>Alarm</i>: home again,
+    or use <b>Unlock ($X)</b> if the position of the head is known.</li>
+  <li><b>Set XY zero here</b> makes the current head position X0 Y0. Jobs are plotted relative to this point.</li>
+  <li><b>Soft reset</b> stops all motion immediately and turns the piezo off.</li>
+</ul>
+
+<h3 id="guide-jog">Moving the head (jog pad)</h3>
+<p>Each arrow moves the head one <b>step</b> in that direction; the diagonal arrows move in X and Y together. Choose
+the step with the preset buttons (0.01, 0.1, 1 or 10 mm) or type a value. <b>Feed</b> sets the speed of jog moves.</p>
+<p>The square <b>■</b> in the middle cancels a jog that is still moving. GRBL refuses moves outside the machine's
+travel if soft limits are enabled ($20=1).</p>
+<p>Start with a large step to get close, then switch to 0.1 or 0.01 mm while watching the camera crosshair.</p>
+
+<h3 id="guide-job">Running a job</h3>
+<p><b>Run job</b> asks for confirmation, then streams the design to the machine. <b>Pause</b> decelerates and holds;
+<b>Resume</b> continues, also after an M0 pause between groups. <b>Stop</b> ends the job and turns the piezo off.
+The progress bar counts G-code lines acknowledged by the board.</p>
+
+<h3 id="guide-camera">Camera</h3>
+<p>Show or hide the camera with <b>View › Camera</b>. Choose a camera attached to the Pi (the camera on the ribbon
+connector, or a USB camera), or <i>Network stream (URL)</i> for any Motion-JPEG stream, then click <b>Start</b>.
+The crosshair marks the centre of the image; <b>Snapshot…</b> downloads the current frame. The Pi stops capturing a
+few seconds after the last viewer stops.</p>
+
+<h3 id="guide-console">Console and log</h3>
+<p>The console on the Machine tab sends any G-code line or <code>$</code> command, for example <code>$$</code> to list
+GRBL's settings. Everything the application and the board report appears in the <b>Log</b> (View › Log), including
+explanations of GRBL error codes.</p>
+
+<h3 id="guide-keys">Keyboard shortcuts</h3>
+<table class="table table-sm w-auto">
+  <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open SVG</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Export G-code</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Fit preview</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td>Jog X−, X+, Y+, Y− by one step</td></tr>
+  <tr><td><kbd>Esc</kbd></td><td>Cancel the current jog</td></tr>
+  <tr><td><kbd>F1</kbd></td><td>This guide</td></tr>
+</table>
+<p>Jog shortcuts are ignored while typing in a text field.</p>

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Microplotter{% endblock %}</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
+  {{ bootstrap.load_css() }}
+  {{ bootstrap.load_icon_font_css() }}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/microplotter.css') }}">
+</head>
+<body>
+  {% block body %}{% endblock %}
+  {{ bootstrap.load_js() }}
+  {% block scripts %}{% endblock %}
+</body>
+</html>

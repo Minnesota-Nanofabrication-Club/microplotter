@@ -1,23 +1,24 @@
 [project]
 name = "microplotter"
 version = "0.2.0"
-description = "nanofabClub microplotter: SVG → G-code, GRBL/Duet machine control, and a web UI served from a Raspberry Pi"
+description = "SVG to G-code conversion, machine control and camera alignment for the nanofabClub microplotter"
 readme = "README.md"
 authors = [
     { name = "Bear BlinSchauer", email = "bearweston07@gmail.com" }
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "bootstrap-flask>=2.4",
+    "flask>=3.1",
     "numpy>=2.5.3",
     "pyserial>=3.5",
-    "fastapi>=0.115",
-    "uvicorn[standard]>=0.32",
+    "waitress>=3.0",
 ]
 
 [project.optional-dependencies]
-# Qt desktop app (laptop only; not installed on the Pi).
+# Qt desktop application.
 desktop = ["pyside6>=6.11.2"]
-# Raspberry Pi GPIO (stop button / status LED). Needs liblgpio on the Pi.
+# Raspberry Pi GPIO stop button and status LED; needs liblgpio (pi-setup.sh --gpio).
 pi = ["gpiozero>=2.0", "lgpio>=0.2; platform_machine == 'aarch64'"]
 
 [project.scripts]
@@ -26,7 +27,9 @@ microplotter-gcode = "clientSide.gcode.cli:main"
 microplotter = "clientSide:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx>=0.27"]
+dev = [
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.14.0"]

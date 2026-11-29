@@ -1,11 +1,12 @@
-"""A pretend GRBL board, so the whole web UI can be exercised on a laptop.
+"""A simulated GRBL board for development and tests.
 
-Implements just enough of the serial API used by :class:`clientSide.gcode.grbl.Grbl`
-(``write``, ``readline``, ``in_waiting``, ``reset_input_buffer``, ``close``):
-a banner, ``ok`` for every line, ``<State|MPos:...|WCO:...>`` status reports,
-feed hold / resume / soft reset, ``$J`` jogs, ``G0``/``G1`` absolute or
-relative moves, ``G10 L20`` work zero, and ``$H``. Moves complete at their feed
-rate in (accelerated) wall time so the head visibly travels in the preview.
+:class:`SimulatedGrbl` implements the part of the pyserial interface that
+:class:`clientSide.gcode.grbl.Grbl` uses (``write``, ``readline``,
+``in_waiting``, ``reset_input_buffer``, ``close``). It answers with a banner,
+``ok`` for every line, and status reports, and supports feed hold, resume, soft
+reset, ``$J`` jogs, ``G0``/``G1`` moves in absolute or relative mode, ``G10 L20``
+work zero, ``M0`` pauses and ``$H``. Moves take as long as their feed rate
+implies, divided by :data:`SPEEDUP`, so the head moves visibly in the preview.
 """
 
 from __future__ import annotations
@@ -17,32 +18,33 @@ import time
 from collections import deque
 
 BANNER = b"Grbl 1.1h ['$' for help] (simulator)\r\n"
-SPEEDUP = 4.0  # simulated moves run this many times faster than real time
+SPEEDUP = 4.0
 _WORD = re.compile(r"([A-Z])([-+]?\d*\.?\d+)")
 
 
 class SimulatedGrbl:
+    """A pretend GRBL 1.1 board. The constructor accepts pyserial's arguments and ignores the port."""
+
     def __init__(self, port: str = "sim", baudrate: int = 115200, timeout: float | None = 0.05,
                  write_timeout: float | None = None) -> None:
         self.timeout = timeout or 0.05
         self._out: deque[bytes] = deque([BANNER])
         self._cv = threading.Condition()
         self._pending = bytearray()
-        self.pos = [0.0, 0.0, 0.0]  # machine position
+        self.pos = [0.0, 0.0, 0.0]
         self.wco = [0.0, 0.0, 0.0]
         self.state = "Idle"
         self.relative = False
         self.feed = 500.0
         self.tool_on = False
-        self._moves: deque[tuple[list[float], float, str]] = deque()  # target, feed, state
+        self._moves: deque[tuple[list[float], float, str]] = deque()
         self._move_from: list[float] | None = None
         self._move_t0 = 0.0
         self._held_at = 0.0
-        self._lines: deque[str] = deque()  # received lines waiting to be "executed"
         self.closed = False
 
-    # ---------------------------------------------------------- serial API
     def write(self, data: bytes) -> int:
+        """Receive bytes: real-time characters act at once, complete lines are executed."""
         with self._cv:
             for b in data:
                 ch = bytes([b])
@@ -73,6 +75,7 @@ class SimulatedGrbl:
         return len(data)
 
     def readline(self) -> bytes:
+        """Return the next output line, or ``b''`` after the read timeout."""
         deadline = time.monotonic() + self.timeout
         with self._cv:
             while True:
@@ -86,22 +89,26 @@ class SimulatedGrbl:
 
     @property
     def in_waiting(self) -> int:
+        """Number of output bytes ready to read."""
         with self._cv:
             self._advance()
             return sum(len(x) for x in self._out)
 
     def reset_input_buffer(self) -> None:
+        """Discard pending output."""
         with self._cv:
             self._out.clear()
 
     def close(self) -> None:
+        """Mark the port closed."""
         self.closed = True
 
-    # ------------------------------------------------------------- machine
     def _send(self, text: str) -> None:
+        """Queue an output line."""
         self._out.append(text.encode() + b"\r\n")
 
     def _report(self) -> None:
+        """Queue a status report with the current position."""
         self._advance()
         p = self._current()
         mpos = ",".join(f"{v:.3f}" for v in p)
@@ -109,6 +116,7 @@ class SimulatedGrbl:
         self._send(f"<{self.state}|MPos:{mpos}|FS:{self.feed:.0f},0|WCO:{wco}>")
 
     def _reset(self) -> None:
+        """Soft reset: drop queued moves; resetting during motion raises ALARM:3, as on real hardware."""
         self.pos = self._current()
         was_moving = self.state in ("Run", "Jog") or self.state.startswith("Hold")
         self._moves.clear()
@@ -120,6 +128,7 @@ class SimulatedGrbl:
             self._send("ALARM:3")
 
     def _jog_cancel(self) -> None:
+        """Stop a jog where it is."""
         if self.state == "Jog":
             self.pos = self._current()
             self._moves.clear()
@@ -127,6 +136,7 @@ class SimulatedGrbl:
             self.state = "Idle"
 
     def _handle(self, line: str) -> None:
+        """Execute one received line and acknowledge it."""
         line = line.upper()
         if self.state == "Alarm" and line not in ("$X", "$H") and not line.startswith("$$"):
             self._send("error:9")
@@ -168,9 +178,11 @@ class SimulatedGrbl:
         self._send("ok")
 
     def _target_end(self) -> list[float]:
+        """Machine position after all queued moves."""
         return list(self._moves[-1][0]) if self._moves else self._current()
 
     def _queue_move(self, text: str, *, jog: bool) -> None:
+        """Queue a G0/G1 or jog move from its G-code words."""
         words = dict(_WORD.findall(text))
         rel = jog and "G91" in text or (not jog and self.relative)
         if "F" in words:
@@ -188,6 +200,7 @@ class SimulatedGrbl:
             self.state = self._moves[0][2]
 
     def _current(self) -> list[float]:
+        """Machine position now, interpolated along the move in progress."""
         if not self._moves or self._move_from is None:
             return list(self.pos)
         target, feed, _ = self._moves[0]
@@ -201,12 +214,12 @@ class SimulatedGrbl:
         return [a + (b - a) * f for a, b in zip(self._move_from, target)]
 
     def _advance(self) -> None:
-        """Complete moves whose time has elapsed."""
+        """Complete the moves whose time has elapsed and enter M0 pauses."""
         if self.state.startswith("Hold") or self.state == "Alarm":
             return
         while self._moves:
             target, feed, kind = self._moves[0]
-            if kind == "Hold:0":  # M0 program pause: wait for cycle start
+            if kind == "Hold:0":
                 self._moves.popleft()
                 self.state = "Hold:0"
                 self._held_at = time.monotonic()

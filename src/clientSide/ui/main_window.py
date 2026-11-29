@@ -1,4 +1,4 @@
-"""The application's main window: menus, toolbar, status bar, central widget."""
+"""Main window of the desktop app: menus, toolbar, status bar, docks and the central widget."""
 
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ from clientSide.ui.jog_pad import ARROWS, SHORTCUTS, STOP_SHORTCUT
 
 
 class MainWindow(QMainWindow):
+    """The desktop app's main window; restores its geometry and dock layout from the last session."""
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(config.APP_DISPLAY_NAME)
@@ -43,9 +45,8 @@ class MainWindow(QMainWindow):
 
         self._central.status_message.connect(self.show_status)
 
-    # ---------------------------------------------------------------- actions
-
     def _build_actions(self) -> None:
+        """Create the menu and toolbar actions with their shortcuts."""
         self.action_open = QAction("&Open SVG…", self)
         self.action_open.setShortcut(QKeySequence.StandardKey.Open)
         self.action_open.setStatusTip("Open an SVG design")
@@ -101,6 +102,7 @@ class MainWindow(QMainWindow):
             action.setToolTip(f"{action.statusTip()} ({action.shortcut().toString(QKeySequence.SequenceFormat.NativeText)})")
 
     def _build_menus(self) -> None:
+        """Create the File, View, Machine and Help menus."""
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self.action_open)
         file_menu.addAction(self.action_export)
@@ -123,6 +125,7 @@ class MainWindow(QMainWindow):
         help_menu.addAction(self.action_about)
 
     def _build_toolbar(self) -> None:
+        """Create the toolbar."""
         toolbar = self.addToolBar("Main")
         toolbar.setObjectName("main_toolbar")  # required for state save/restore
         toolbar.setMovable(False)
@@ -134,11 +137,13 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self.action_fit)
 
     def _build_statusbar(self) -> None:
+        """Create the status bar with the version label."""
         self._status_label = QLabel("Ready")
         self.statusBar().addWidget(self._status_label, 1)
         self.statusBar().addPermanentWidget(QLabel(f"v{config.app_version()}"))
 
     def _build_log_dock(self) -> None:
+        """Create the Log dock."""
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setObjectName("log")
         self.log.setMaximumBlockCount(5000)
@@ -150,6 +155,7 @@ class MainWindow(QMainWindow):
         self._view_menu.addAction(dock.toggleViewAction())
 
     def _build_camera_dock(self) -> None:
+        """Create the Camera dock; hiding it releases the camera."""
         self.camera = CameraPanel()
         self.camera.status_message.connect(self.show_status)
 
@@ -161,15 +167,15 @@ class MainWindow(QMainWindow):
         # Release the device while the view is hidden or closed.
         dock.visibilityChanged.connect(lambda visible: visible or self.camera.stop())
 
-    # ----------------------------------------------------------------- slots
-
     @Slot(str)
     def show_status(self, message: str) -> None:
+        """Show a message in the status bar and append it to the log."""
         self._status_label.setText(message)
         self.log.appendPlainText(message)
 
     @Slot()
     def open_file(self) -> None:
+        """Ask for an SVG and load it."""
         s = config.settings()
         start = s.value("files/last_dir", "", str)
         path, _ = QFileDialog.getOpenFileName(self, "Open SVG design", start, "SVG (*.svg);;All files (*)")
@@ -178,12 +184,14 @@ class MainWindow(QMainWindow):
             self._central.load_svg(path)
 
     def show_help(self, section: str) -> None:
+        """Open the user guide at a section."""
         if self._help is None:
             self._help = HelpDialog(self)
         self._help.show_section(section)
 
     @Slot()
     def show_about(self) -> None:
+        """Show the About box."""
         QMessageBox.about(
             self,
             f"About {config.APP_DISPLAY_NAME}",
@@ -192,9 +200,8 @@ class MainWindow(QMainWindow):
             "<p>See Help › User guide (F1) for how to use it.</p>",
         )
 
-    # ------------------------------------------------------- window geometry
-
     def _restore_geometry(self) -> None:
+        """Restore the window and dock layout, or set first-run sizes."""
         s = config.settings()
         geometry = s.value("window/geometry", QByteArray())
         state = s.value("window/state", QByteArray())
@@ -209,6 +216,7 @@ class MainWindow(QMainWindow):
             self.resizeDocks([camera_dock], [380], Qt.Orientation.Horizontal)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        """Save the layout and stop background work."""
         s = config.settings()
         s.setValue("window/geometry", self.saveGeometry())
         s.setValue("window/state", self.saveState())

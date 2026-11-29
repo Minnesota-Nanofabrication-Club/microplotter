@@ -1,9 +1,8 @@
-"""Live camera view: a local camera (USB/webcam) or a network stream from the device.
+"""Camera dock of the desktop app: a camera attached to the computer, or a network stream.
 
-Both source kinds feed the same ``QVideoSink``, so the view, crosshair and
-snapshot code don't care where frames come from. Local cameras go through
-``QCamera``; a stream URL (e.g. MJPEG over HTTP, RTSP) goes through
-``QMediaPlayer`` — the intended path once the plotter serves its own feed.
+Both kinds of source feed the same ``QVideoSink``, so the view, crosshair and
+snapshot code are shared. Cameras use ``QCamera``; stream URLs (MJPEG over
+HTTP, RTSP) use ``QMediaPlayer``.
 """
 
 from __future__ import annotations
@@ -48,24 +47,29 @@ class CameraView(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
     def sizeHint(self) -> QSize:
+        """Preferred size of the view."""
         return QSize(480, 360)
 
     @property
     def image(self) -> QImage:
+        """The latest frame."""
         return self._image
 
     @Slot(QVideoFrame)
     def set_frame(self, frame: QVideoFrame) -> None:
+        """Show a new video frame."""
         if frame.isValid():
             self._image = frame.toImage()
             self.update()
 
     def clear(self, placeholder: str) -> None:
+        """Remove the image and show ``placeholder`` text."""
         self._image = QImage()
         self._placeholder = placeholder
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
+        """Paint the frame letterboxed, with the crosshair if enabled."""
         painter = QPainter(self)
         painter.fillRect(self.rect(), Qt.GlobalColor.black)
         if self._image.isNull():
@@ -86,6 +90,8 @@ class CameraView(QWidget):
 
 
 class CameraPanel(QWidget):
+    """Source selection, start/stop, crosshair and snapshot controls around a :class:`CameraView`."""
+
     status_message = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -151,19 +157,18 @@ class CameraPanel(QWidget):
             self.source.setCurrentIndex(index)
         self._update_enabled()
 
-    # --------------------------------------------------------------- API
-
     @property
     def running(self) -> bool:
+        """True while a camera or stream is playing."""
         return self._camera is not None or self._player is not None
 
     def shutdown(self) -> None:
+        """Release the camera before the window closes."""
         self.stop()
-
-    # ------------------------------------------------------------- slots
 
     @Slot()
     def refresh_sources(self) -> None:
+        """Rebuild the source list, keeping the current choice; releases a camera that was unplugged."""
         current = self.source.currentData()
         self.source.blockSignals(True)
         self.source.clear()
@@ -184,6 +189,7 @@ class CameraPanel(QWidget):
 
     @Slot()
     def toggle(self) -> None:
+        """Start or stop the live view."""
         if self.running:
             self.stop()
         else:
@@ -191,6 +197,7 @@ class CameraPanel(QWidget):
 
     @Slot()
     def start(self) -> None:
+        """Start the selected camera or stream URL, remembering the choice."""
         self.stop()
         key = self.source.currentData()
         s = config.settings()
@@ -212,6 +219,7 @@ class CameraPanel(QWidget):
 
     @Slot()
     def stop(self) -> None:
+        """Stop and release the current source."""
         if self._camera is not None:
             self._camera.stop()
             self._session.setCamera(None)
@@ -227,6 +235,7 @@ class CameraPanel(QWidget):
 
     @Slot()
     def save_snapshot(self) -> None:
+        """Save the current frame as an image file."""
         image = self.view.image.copy()
         if image.isNull():
             self.status_message.emit("No camera frame to save")
@@ -239,9 +248,8 @@ class CameraPanel(QWidget):
         else:
             self.status_message.emit(f"Could not save snapshot to {path}")
 
-    # ----------------------------------------------------------- internals
-
     def _start_camera(self, device: QCameraDevice) -> None:
+        """Start a local camera."""
         camera = QCamera(device, self)
         camera.errorOccurred.connect(lambda _err, msg: self._failed(f"Camera: {msg}"))
         self._session.setCamera(camera)
@@ -252,6 +260,7 @@ class CameraPanel(QWidget):
         self.status_message.emit(f"Camera: {device.description()}")
 
     def _start_stream(self, url: QUrl) -> None:
+        """Start playing a stream URL."""
         player = QMediaPlayer(self)
         player.setVideoSink(self._sink)
         player.errorOccurred.connect(lambda _err, msg: self._failed(f"Stream: {msg}"))
@@ -262,22 +271,26 @@ class CameraPanel(QWidget):
         self.status_message.emit(f"Stream: {url.toString()}")
 
     def _failed(self, message: str) -> None:
+        """Stop and show an error."""
         self.stop()
         self.view.clear(message)
         self.status_message.emit(f"Error: {message}")
 
     @Slot(int)
     def _source_changed(self, _index: int) -> None:
+        """Switch a running view to the newly selected source."""
         if self.running:
             self.start()  # switch the live view to the newly chosen source
         self._update_enabled()
 
     @Slot(bool)
     def _crosshair_toggled(self, on: bool) -> None:
+        """Show or hide the crosshair."""
         self.view.crosshair = on
         self.view.update()
 
     def _update_enabled(self) -> None:
+        """Update button labels and enabled states."""
         self.url.setVisible(self.source.currentData() == STREAM)
         self.start_btn.setText("Stop" if self.running else "Start")
         self.snapshot_btn.setEnabled(self.running)

@@ -20,7 +20,7 @@ from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-RX_BUFFER_SIZE = 128  # GRBL's serial receive buffer on an ATmega328P (Uno)
+RX_BUFFER_SIZE = 128  # serial receive buffer of GRBL on an ATmega328P (Uno)
 LINE_LIMIT = 80  # GRBL's LINE_BUFFER_SIZE, including the newline
 
 STATUS_QUERY = b"?"
@@ -106,13 +106,21 @@ def clean_line(line: str) -> str:
 
 @dataclass
 class GrblStatus:
-    state: str  # Idle, Run, Hold:0, Jog, Alarm, Door:0, Check, Home, Sleep
+    """One parsed status report.
+
+    ``state`` is GRBL's state word, possibly with a sub-state (``Idle``, ``Run``,
+    ``Hold:0``, ``Jog``, ``Alarm``, ``Door:0``, ``Check``, ``Home``, ``Sleep``).
+    ``mpos`` and ``wpos`` are machine and work positions in mm when known.
+    """
+
+    state: str
     mpos: tuple[float, ...] | None
     wpos: tuple[float, ...] | None
     raw: str
 
     @property
     def base_state(self) -> str:
+        """The state word without its sub-state (``Hold:0`` becomes ``Hold``)."""
         return self.state.split(":", 1)[0]
 
 
@@ -169,10 +177,10 @@ class Grbl:
         self.status: GrblStatus | None = None
         self.version: str = ""
 
-    # ----------------------------------------------------------- connection
 
     @property
     def is_open(self) -> bool:
+        """True while the serial port is open."""
         return self._ser is not None
 
     def open(self, wake_timeout: float = 4.0) -> str:
@@ -200,6 +208,7 @@ class Grbl:
         return banner
 
     def close(self) -> None:
+        """Close the serial port."""
         if self._ser is not None:
             try:
                 self._ser.close()
@@ -207,14 +216,17 @@ class Grbl:
                 self._ser = None
 
     def __enter__(self) -> Grbl:
+        """Open the connection if needed; the ``with`` block closes it."""
         if not self.is_open:
             self.open()
         return self
 
     def __exit__(self, *exc) -> None:
+        """Close the connection."""
         self.close()
 
     def _wait_banner(self, timeout: float) -> str | None:
+        """Read until GRBL's start-up banner arrives; return it, or None after ``timeout`` seconds."""
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             line = self._readline()
@@ -224,9 +236,8 @@ class Grbl:
                 return line
         return None
 
-    # ------------------------------------------------------------- low level
-
     def _write(self, data: bytes) -> None:
+        """Write bytes to the port; serialised so real-time commands can come from other threads."""
         if self._ser is None:
             raise GrblError("not connected")
         with self._lock:
@@ -237,6 +248,7 @@ class Grbl:
         self._write(command)
 
     def feed_hold(self) -> None:
+        """Decelerate to a stop and hold (``!``)."""
         self.realtime(FEED_HOLD)
 
     def resume(self) -> None:
@@ -244,6 +256,7 @@ class Grbl:
         self.realtime(CYCLE_START)
 
     def soft_reset(self) -> None:
+        """Reset GRBL (Ctrl-X): stops motion at once and switches spindle and coolant outputs off."""
         self.realtime(SOFT_RESET)
 
     def jog_cancel(self) -> None:
@@ -251,6 +264,7 @@ class Grbl:
         self.realtime(JOG_CANCEL)
 
     def request_status(self) -> None:
+        """Ask for a status report (``?``); it is parsed by the next read."""
         self.realtime(STATUS_QUERY)
 
     def _readline(self) -> str | None:
@@ -280,8 +294,6 @@ class Grbl:
             if line:
                 lines.append(line)
         return lines
-
-    # ------------------------------------------------------------- commands
 
     def command(self, line: str, timeout: float = 10.0) -> list[str]:
         """Send one line and wait for its ``ok``. Returns lines received before it.
@@ -353,8 +365,6 @@ class Grbl:
             self._wait_banner(3.0)
         except GrblError:
             pass
-
-    # ------------------------------------------------------------- streaming
 
     def stream(
         self,

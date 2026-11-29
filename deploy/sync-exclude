@@ -1,0 +1,9 @@
+.git
+.venv
+.dev-data
+__pycache__
+.pytest_cache
+docs/book
+week11-15
+_incoming_*
+Piezo_RevC_Circuits

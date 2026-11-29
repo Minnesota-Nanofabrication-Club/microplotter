@@ -73,11 +73,14 @@ class Polyline:
     color: str
 
     def length(self) -> float:
+        """Length of the stroke in millimetres."""
         return sum(math.dist(a, b) for a, b in zip(self.points, self.points[1:]))
 
 
 @dataclass
 class SvgDocument:
+    """A parsed SVG: its strokes, its page size in millimetres (None when not given in absolute units), and warnings about content that was skipped."""
+
     polylines: list[Polyline]
     width_mm: float | None
     height_mm: float | None
@@ -97,6 +100,7 @@ class SvgDocument:
 
 
 def group_key(polyline: Polyline, by: str) -> str:
+    """The group a stroke belongs to: its layer name (``by='layer'``), its colour (``'color'``), or ``'all'`` (``'none'``)."""
     if by == "layer":
         return polyline.layer
     if by == "color":
@@ -104,9 +108,6 @@ def group_key(polyline: Polyline, by: str) -> str:
     if by == "none":
         return "all"
     raise ValueError(f"unknown grouping {by!r} (expected layer, color or none)")
-
-
-# ---------------------------------------------------------------- public API
 
 
 def load_svg(source: str | PathLike[str], tolerance: float = 0.01) -> SvgDocument:
@@ -119,6 +120,7 @@ def load_svg(source: str | PathLike[str], tolerance: float = 0.01) -> SvgDocumen
 
 
 def parse_svg(text: str, tolerance: float = 0.01) -> SvgDocument:
+    """Parse SVG text and flatten it to polylines; see :func:`load_svg`. Raises :class:`SvgError` for malformed documents."""
     if tolerance <= 0:
         raise ValueError("tolerance must be positive")
     try:
@@ -143,20 +145,22 @@ def _split_tag(tag: str) -> tuple[str, str]:
 
 
 def _local(tag: str) -> str:
+    """Element name without its namespace."""
     return _split_tag(tag)[1]
-
-
-# -------------------------------------------------------------- the walker
 
 
 @dataclass(frozen=True)
 class _Style:
+    """Inherited presentation state while walking the element tree."""
+
     stroke: str | None = None
     fill: str = "#000000"  # SVG's initial fill value
     visible: bool = True
 
 
 class _Walker:
+    """Walks the element tree, accumulating the current transform, style and Inkscape layer, and collects polylines and warnings."""
+
     def __init__(self, root: ET.Element, tolerance: float) -> None:
         self.tolerance = tolerance
         self.out: list[Polyline] = []
@@ -166,15 +170,18 @@ class _Walker:
         self._use_depth = 0
 
     def warn_once(self, key: str, message: str) -> None:
+        """Add a warning unless one with the same key was already added."""
         if key not in self._warned:
             self._warned.add(key)
             self.warnings.append(message)
 
     def walk_children(self, el: ET.Element, ctm: Matrix, style: _Style, layer: str) -> None:
+        """Walk every child of ``el``."""
         for child in el:
             self.walk(child, ctm, style, layer)
 
     def walk(self, el: ET.Element, ctm: Matrix, inherited: _Style, layer: str) -> None:
+        """Process one element: recurse into groups, expand ``<use>``, emit shapes, warn about text and images."""
         if not isinstance(el.tag, str):  # comments, processing instructions
             return
         ns, tag = _split_tag(el.tag)
@@ -210,6 +217,7 @@ class _Walker:
             self.warn_once("image", "embedded raster images are ignored")
 
     def _walk_use(self, el: ET.Element, ctm: Matrix, style: _Style, layer: str) -> None:
+        """Render the element a ``<use>`` refers to, offset by its x/y."""
         href = el.get("href") or el.get(f"{{{XLINK_NS}}}href") or ""
         target = self._ids.get(href.removeprefix("#"))
         if target is None:
@@ -229,12 +237,13 @@ class _Walker:
             self._use_depth -= 1
 
     def _emit_shape(self, el: ET.Element, tag: str, ctm: Matrix, style: _Style, layer: str) -> None:
+        """Flatten a visible shape element and add its polylines in the stroke colour (or the fill colour for unstroked shapes)."""
         if not style.visible:
             return
         stroke = _normalize_color(style.stroke) if style.stroke else "none"
         fill = _normalize_color(style.fill) if style.fill else "none"
         if stroke == "none" and fill == "none":
-            return  # invisible in the design, so nothing to plot
+            return
         color = stroke if stroke != "none" else fill
 
         try:
@@ -245,9 +254,6 @@ class _Walker:
             return
         for points, closed in flatten(commands, ctm, self.tolerance):
             self.out.append(Polyline(points, closed, layer, color))
-
-
-# ------------------------------------------------------- document geometry
 
 
 def _root_transform(root: ET.Element) -> tuple[Matrix, float | None, float | None]:
@@ -280,15 +286,13 @@ def _root_transform(root: ET.Element) -> tuple[Matrix, float | None, float | Non
 
 
 def _length_mm(value: str | None) -> float | None:
+    """An absolute SVG length in millimetres, or None for relative units and missing values."""
     if not value:
         return None
     m = _LENGTH_RE.match(value)
     if not m or m.group(2).lower() not in MM_PER_UNIT:
         return None  # percentages and em-relative sizes have no physical size
     return float(m.group(1)) * MM_PER_UNIT[m.group(2).lower()]
-
-
-# ------------------------------------------------------------- transforms
 
 
 def _mat_mul(m: Matrix, n: Matrix) -> Matrix:
@@ -303,16 +307,19 @@ def _mat_mul(m: Matrix, n: Matrix) -> Matrix:
 
 
 def _apply(m: Matrix, p: Point) -> Point:
+    """Apply an SVG matrix to a point."""
     a, b, c, d, e, f = m
     x, y = p
     return a * x + c * y + e, b * x + d * y + f
 
 
 def _translate(x: float, y: float) -> Matrix:
+    """Translation matrix."""
     return (1.0, 0.0, 0.0, 1.0, x, y)
 
 
 def parse_transform(text: str) -> Matrix:
+    """Parse an SVG ``transform`` attribute into a single matrix."""
     m = IDENTITY
     for name, args in _TRANSFORM_RE.findall(text):
         v = [float(x) for x in _NUM_RE.findall(args)]
@@ -337,9 +344,6 @@ def parse_transform(text: str) -> Matrix:
     return m
 
 
-# --------------------------------------------------------------- styling
-
-
 _PRESENTATION = ("stroke", "fill", "display", "visibility")
 
 
@@ -355,6 +359,7 @@ def _presentation(el: ET.Element) -> dict[str, str]:
 
 
 def _normalize_color(value: str) -> str:
+    """Normalise an SVG colour to ``#rrggbb`` where possible; gradients and patterns become ``'url'``."""
     v = value.strip().lower()
     if re.fullmatch(r"#[0-9a-f]{3}", v):
         return "#" + "".join(ch * 2 for ch in v[1:])
@@ -376,8 +381,6 @@ def _normalize_color(value: str) -> str:
     return _NAMED_COLORS.get(v, v)
 
 
-# ----------------------------------------------------------------- shapes
-
 # Path commands in absolute user units:
 #   ("M", p) ("L", p) ("C", c1, c2, p) ("Q", c, p)
 #   ("A", rx, ry, x_axis_rotation_deg, large_arc, sweep, p) ("Z",)
@@ -385,6 +388,7 @@ Command = tuple
 
 
 def _attr_num(el: ET.Element, name: str, default: float = 0.0) -> float:
+    """A numeric attribute in user units; absolute units such as ``mm`` are converted."""
     value = el.get(name)
     if value is None or not value.strip():
         return default
@@ -401,11 +405,13 @@ def _attr_num(el: ET.Element, name: str, default: float = 0.0) -> float:
 
 
 def _points_attr(el: ET.Element) -> list[Point]:
+    """The coordinate pairs of a ``points`` attribute."""
     nums = [float(n) for n in _NUM_RE.findall(el.get("points", ""))]
     return list(zip(nums[0::2], nums[1::2]))
 
 
 def _shape_commands(el: ET.Element, tag: str) -> list[Command]:
+    """Path commands equivalent to a basic shape element."""
     if tag == "path":
         return parse_path(el.get("d", ""))
     if tag == "line":
@@ -439,6 +445,7 @@ def _shape_commands(el: ET.Element, tag: str) -> list[Command]:
 
 
 def _rect_commands(el: ET.Element) -> list[Command]:
+    """Path commands for a ``<rect>``, with rounded corners when ``rx``/``ry`` are set."""
     x, y = _attr_num(el, "x"), _attr_num(el, "y")
     w, h = _attr_num(el, "width"), _attr_num(el, "height")
     if w <= 0 or h <= 0:
@@ -453,6 +460,7 @@ def _rect_commands(el: ET.Element) -> list[Command]:
         return [("M", (x, y)), ("L", (x + w, y)), ("L", (x + w, y + h)), ("L", (x, y + h)), ("Z",)]
 
     def arc(p: Point) -> Command:
+        """Quarter-ellipse corner ending at ``p``."""
         return ("A", rx, ry, 0.0, False, True, p)
 
     return [
@@ -465,10 +473,9 @@ def _rect_commands(el: ET.Element) -> list[Command]:
     ]
 
 
-# ------------------------------------------------------------ path syntax
-
-
 class _Lexer:
+    """Tokeniser for SVG path data."""
+
     _COMMANDS = "MmZzLlHhVvCcSsQqTtAa"
 
     def __init__(self, text: str) -> None:
@@ -476,14 +483,17 @@ class _Lexer:
         self.i = 0
 
     def _skip(self) -> None:
+        """Skip whitespace and commas."""
         while self.i < len(self.s) and self.s[self.i] in " \t\r\n,":
             self.i += 1
 
     def at_end(self) -> bool:
+        """True when only separators remain."""
         self._skip()
         return self.i >= len(self.s)
 
     def command(self) -> str | None:
+        """Consume and return a command letter, or None if the next token is not one."""
         self._skip()
         if self.i < len(self.s) and self.s[self.i] in self._COMMANDS:
             self.i += 1
@@ -491,10 +501,12 @@ class _Lexer:
         return None
 
     def at_number(self) -> bool:
+        """True if the next token starts a number."""
         self._skip()
         return self.i < len(self.s) and self.s[self.i] in "+-.0123456789"
 
     def number(self) -> float:
+        """Consume and return a number."""
         self._skip()
         m = _NUM_RE.match(self.s, self.i)
         if not m:
@@ -503,7 +515,7 @@ class _Lexer:
         return float(m.group())
 
     def flag(self) -> bool:
-        # Arc flags may be packed without separators ("a1 1 0 0110 10").
+        """Consume an arc flag; flags may be written without separators (``a1 1 0 0110 10``)."""
         self._skip()
         if self.i < len(self.s) and self.s[self.i] in "01":
             self.i += 1
@@ -511,6 +523,7 @@ class _Lexer:
         raise ValueError(f"expected an arc flag at offset {self.i} of path data")
 
     def pair(self) -> Point:
+        """Consume an x, y coordinate pair."""
         return self.number(), self.number()
 
 
@@ -588,12 +601,10 @@ def parse_path(d: str) -> list[Command]:
 
 
 def _reflect(ctrl: Point | None, about: Point) -> Point:
+    """Reflection of a control point about ``about``, for smooth curve commands (S, T)."""
     if ctrl is None:
         return about
     return 2 * about[0] - ctrl[0], 2 * about[1] - ctrl[1]
-
-
-# ------------------------------------------------------------- flattening
 
 
 def flatten(commands: list[Command], ctm: Matrix, tolerance: float) -> list[tuple[list[Point], bool]]:
@@ -604,6 +615,7 @@ def flatten(commands: list[Command], ctm: Matrix, tolerance: float) -> list[tupl
     start: Point = (0.0, 0.0)
 
     def finish(closed: bool) -> None:
+        """Close off the current polyline and keep it if it has at least two distinct points."""
         cleaned = _dedupe(pts)
         if len(cleaned) >= 2:
             result.append((cleaned, closed))
@@ -648,6 +660,7 @@ def flatten(commands: list[Command], ctm: Matrix, tolerance: float) -> list[tupl
 
 
 def _dedupe(pts: list[Point]) -> list[Point]:
+    """Drop consecutive duplicate points."""
     out: list[Point] = []
     for p in pts:
         if not out or math.dist(out[-1], p) > 1e-9:
@@ -656,6 +669,7 @@ def _dedupe(pts: list[Point]) -> list[Point]:
 
 
 def _flatten_cubic(p0: Point, p1: Point, p2: Point, p3: Point, tol: float, out: list[Point], depth: int) -> None:
+    """Append points approximating a cubic Bézier within ``tol`` by recursive subdivision."""
     if depth >= 18 or (_line_dist(p1, p0, p3) <= tol and _line_dist(p2, p0, p3) <= tol):
         out.append(p3)
         return
@@ -671,6 +685,7 @@ def _flatten_cubic(p0: Point, p1: Point, p2: Point, p3: Point, tol: float, out: 
 
 
 def _mid(a: Point, b: Point) -> Point:
+    """Midpoint of two points."""
     return (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
 
 
@@ -714,6 +729,7 @@ def _arc_points(
     cy = sin_p * cxp + cos_p * cyp + (p0[1] + p1[1]) / 2
 
     def angle(ux: float, uy: float, vx: float, vy: float) -> float:
+        """Signed angle from vector u to vector v."""
         return math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)
 
     theta1 = angle(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry)

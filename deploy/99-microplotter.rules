@@ -1,5 +1,6 @@
-# /etc/udev/rules.d/99-microplotter.rules — a stable /dev/grbl for the GRBL board,
-# whichever ttyUSBn / ttyACMn it enumerates as. Add your board's IDs if missing:
+# udev rules installed as /etc/udev/rules.d/99-microplotter.rules. They create /dev/grbl
+# for the GRBL board, whichever ttyUSB or ttyACM number it receives. The IDs of a board
+# that is not listed can be read with:
 #   udevadm info -a -n /dev/ttyUSB0 | grep -m2 -E 'idVendor|idProduct'
 # Arduino Uno / Mega (genuine, ATmega16U2 USB)
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2341", SYMLINK+="grbl"

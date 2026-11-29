@@ -1,20 +1,16 @@
-"""Optional Raspberry Pi GPIO: a physical stop button and a status light.
+"""Optional Raspberry Pi GPIO: a stop button and a status LED.
 
-Uses ``gpiozero`` (``uv sync --extra pi``), which on a Pi 4 running Raspberry
-Pi OS Bookworm/Trixie talks to the pins through ``lgpio``. Everything here is
-a no-op when gpiozero is missing (e.g. on your laptop), so the server can
-always import this module.
+Uses ``gpiozero`` (installed with ``uv sync --extra pi``). Without it, or on a
+computer without GPIO pins, the classes here do nothing, so the web server
+can always import this module.
 
-Pins are BCM numbers (``GPIO17`` = physical pin 11). Configure with env vars
-in the systemd unit, e.g. ``MICROPLOTTER_ESTOP_PIN=17`` and
-``MICROPLOTTER_LED_PIN=27``. The stop button is wired between the pin and
-GND (the internal pull-up is enabled); the LED through a ~330 Ω resistor.
+Pins are BCM numbers (``17`` is GPIO17, physical pin 11) taken from
+``MICROPLOTTER_ESTOP_PIN`` and ``MICROPLOTTER_LED_PIN``. The button connects
+the pin to ground (the internal pull-up is used); the LED needs a series
+resistor of about 330 Ω.
 
-This is a convenience stop, not a safety-rated E-stop: a real E-stop should
-cut motor/piezo power in hardware.
-
-GRBL itself is reached over USB serial (or the Pi UART on GPIO 14/15 as
-``/dev/serial0``) via pyserial, see :mod:`clientSide.machine.grbl`.
+The button is a convenience stop. An emergency stop must cut motor and piezo
+power in hardware.
 """
 
 from __future__ import annotations
@@ -25,23 +21,29 @@ from collections.abc import Callable
 
 log = logging.getLogger(__name__)
 
-try:  # pragma: no cover - only on a Pi with the extra installed
+try:
     import gpiozero
-except Exception:  # ImportError, or no pin factory available
+except Exception:  # not installed, or no GPIO hardware
     gpiozero = None
 
 
 def available() -> bool:
+    """True when gpiozero could be imported."""
     return gpiozero is not None
 
 
 def _pin(name: str) -> int | None:
+    """The pin number in an environment variable, or None."""
     value = os.environ.get(name, "").strip()
     return int(value) if value.isdigit() else None
 
 
 class PanelIO:
-    """Stop button + status LED, both optional."""
+    """The stop button and status LED, each optional.
+
+    ``on_stop`` is called when the button is pressed. Pins default to the
+    environment variables described in the module documentation.
+    """
 
     def __init__(self, on_stop: Callable[[], None], estop_pin: int | None = None, led_pin: int | None = None) -> None:
         estop_pin = estop_pin if estop_pin is not None else _pin("MICROPLOTTER_ESTOP_PIN")
@@ -59,14 +61,14 @@ class PanelIO:
             if led_pin is not None:
                 self._led = gpiozero.LED(led_pin)
                 log.info("status LED on GPIO%d", led_pin)
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:
             log.warning("GPIO setup failed: %s", exc)
 
     def show_state(self, state: str) -> None:
-        """Off = disconnected, on = idle, blinking = running, fast blink = alarm."""
+        """Show a machine state: off when disconnected, on when idle, slow blink while moving, fast blink on alarm."""
         led = self._led
         if led is None or state == getattr(self, "_shown", None):
-            return  # don't restart a blink 4× a second
+            return  # status arrives several times a second; restarting a blink would make it flicker
         self._shown = state
         if state == "disconnected":
             led.off()
@@ -78,6 +80,7 @@ class PanelIO:
             led.on()
 
     def close(self) -> None:
+        """Release the pins."""
         for dev in (self._button, self._led):
             if dev is not None:
                 dev.close()

@@ -36,6 +36,7 @@ STOP_SHORTCUT = "Esc"
 
 
 def _spin(lo: float, hi: float, value: float, decimals: int, suffix: str) -> QDoubleSpinBox:
+    """A spin box with range, decimals and unit suffix."""
     box = QDoubleSpinBox()
     box.setDecimals(decimals)
     box.setRange(lo, hi)
@@ -72,7 +73,6 @@ class JogPad(QWidget):
         self.stop_btn.clicked.connect(self.stop_requested)
         grid.addWidget(self.stop_btn, 1, 1)
 
-        # Step size: preset buttons plus a free value.
         self.step = _spin(0.001, 100, s.value("jog/step", 1.0, float), 3, "mm")
         self.step.setToolTip("Distance moved per arrow click")
         self._presets: list[QPushButton] = []
@@ -111,6 +111,7 @@ class JogPad(QWidget):
 
     @staticmethod
     def _pad_button(label: str) -> QPushButton:
+        """A square arrow button."""
         b = QPushButton(label)
         b.setObjectName("jog")
         b.setFixedSize(QSize(52, 52))
@@ -122,18 +123,22 @@ class JogPad(QWidget):
         self.jog_requested.emit(dx * step, dy * step, self.feed.value())
 
     def set_jog_enabled(self, enabled: bool) -> None:
+        """Enable or disable the arrow buttons."""
         for b in self.arrow_buttons:
             b.setEnabled(enabled)
 
     def set_stop_enabled(self, enabled: bool) -> None:
+        """Enable or disable the jog-cancel button."""
         self.stop_btn.setEnabled(enabled)
 
     def _pick_step(self, mm: float) -> None:
+        """Use a preset step size."""
         self.step.setValue(mm)
         self._step_changed(mm)  # re-check the button even if the value didn't change
 
     @Slot(float)
     def _step_changed(self, value: float) -> None:
+        """Remember the step and highlight the matching preset."""
         config.settings().setValue("jog/step", value)
         for b in self._presets:
             b.setChecked(abs(float(b.text()) - value) < 1e-9)

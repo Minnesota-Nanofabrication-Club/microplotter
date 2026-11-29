@@ -1,16 +1,17 @@
 """Controller interface shared by every motion board.
 
-The web UI and job logic only talk to :class:`Controller`, never to GRBL
-strings or Duet JSON, so swapping the Arduino/GRBL board for a Duet 3 means
-writing one new subclass rather than touching the UI.
+The web application and the job logic use only :class:`Controller`, never
+GRBL status strings or Duet JSON, so supporting another board means writing one
+subclass.
 
-Threading contract (the same for every backend):
+Threading rules, the same for every subclass:
 
 * ``connect``, ``close``, ``poll``, ``command``, ``jog``, ``home``, ``unlock``,
-  ``set_zero``, ``goto_zero`` and ``run_job`` are called from ONE worker thread
-  (see :class:`clientSide.machine.service.MachineService`).
-* ``pause``, ``resume``, ``jog_cancel`` and ``emergency_stop`` are "real-time"
-  and may be called from any thread, including while ``run_job`` is blocking.
+  ``set_zero``, ``goto_zero`` and ``run_job`` are called from a single worker
+  thread (see :class:`clientSide.machine.service.MachineService`).
+* ``pause``, ``resume``, ``jog_cancel`` and ``emergency_stop`` are real-time
+  operations and may be called from any thread, including while ``run_job``
+  is running.
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-# Normalised machine states. Backends map their own vocabulary onto these.
+# Machine states shared by all controllers; each controller maps its board's states onto these.
 STATES = ("disconnected", "idle", "run", "hold", "jog", "home", "alarm", "door", "check", "sleep", "unknown")
 
 
@@ -34,13 +35,22 @@ class JobCancelled(MachineError):
 
 @dataclass
 class MachineState:
-    state: str = "disconnected"  # one of STATES
-    detail: str = ""  # the board's own wording, e.g. "Hold:0" or "processing"
-    wpos: tuple[float, ...] | None = None  # work coordinates, mm
-    mpos: tuple[float, ...] | None = None  # machine coordinates, mm
+    """A status report in board-independent form.
+
+    ``state`` is one of :data:`STATES`; ``detail`` is the board's own wording
+    (``Hold:0``, ``processing``). ``wpos`` and ``mpos`` are the work and machine
+    positions in mm when known. ``extra`` holds board-specific values, such as a
+    Duet message box text.
+    """
+
+    state: str = "disconnected"
+    detail: str = ""
+    wpos: tuple[float, ...] | None = None
+    mpos: tuple[float, ...] | None = None
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
+        """The state as JSON-ready data."""
         return {
             "state": self.state,
             "detail": self.detail,
@@ -56,7 +66,12 @@ ProgressCallback = Callable[[int, int], None]
 
 
 class Controller(ABC):
-    """One connection to one motion controller."""
+    """One connection to one motion controller.
+
+    ``on_status`` is called with every new :class:`MachineState` and
+    ``on_message`` with every message from the board. ``info`` describes the
+    board once connected.
+    """
 
     kind: str = "abstract"
 
@@ -69,51 +84,54 @@ class Controller(ABC):
         self.on_status = on_status
         self.on_message = on_message
         self.state = MachineState()
-        self.info = ""  # banner / firmware description once connected
+        self.info = ""
 
-    # -- helpers for subclasses
     def _emit_status(self, state: MachineState) -> None:
+        """Record a new state and report it to ``on_status``."""
         self.state = state
         if self.on_status:
             self.on_status(state)
 
     def _emit_message(self, text: str) -> None:
+        """Report a message from the board to ``on_message``."""
         if self.on_message:
             self.on_message(text)
 
-    # ------------------------------------------------------------ lifecycle
     @abstractmethod
     def connect(self) -> str:
         """Open the connection; returns a one-line description of the board."""
 
     @abstractmethod
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Close the connection."""
 
     @property
     @abstractmethod
-    def is_open(self) -> bool: ...
+    def is_open(self) -> bool:
+        """True while connected."""
 
     @abstractmethod
     def poll(self) -> None:
         """Refresh ``state`` while idle (called a few times a second)."""
 
-    # ------------------------------------------------------------- commands
     @abstractmethod
     def command(self, line: str, timeout: float = 10.0) -> list[str]:
         """Send one raw line and wait for it to be accepted; returns any replies."""
 
     @abstractmethod
-    def home(self) -> None: ...
+    def home(self) -> None:
+        """Run the homing cycle."""
 
     @abstractmethod
     def unlock(self) -> None:
-        """Clear an alarm/fault without homing."""
+        """Clear an alarm or fault without homing."""
 
     def set_zero(self) -> None:
-        """Make the current position work X0 Y0 (G10 L20 works on GRBL and RRF)."""
+        """Make the current position work X0 Y0 (``G10 L20``, understood by GRBL and RepRapFirmware)."""
         self.command("G10 L20 P1 X0 Y0")
 
     def goto_zero(self) -> None:
+        """Move to work X0 Y0."""
         self.command("G90 G0 X0 Y0")
 
     @abstractmethod
@@ -128,18 +146,24 @@ class Controller(ABC):
         progress: ProgressCallback | None = None,
         stop: threading.Event | None = None,
     ) -> None:
-        """Run a G-code program to completion. Raises JobCancelled / MachineError."""
+        """Run a G-code program to completion.
 
-    # ------------------------------------------------------------ real-time
+        ``progress(done, total)`` reports acknowledged lines. Setting ``stop`` stops
+        the machine and raises :class:`JobCancelled`; board errors raise
+        :class:`MachineError`.
+        """
+
     @abstractmethod
-    def pause(self) -> None: ...
+    def pause(self) -> None:
+        """Decelerate and hold the current job or move."""
 
     @abstractmethod
     def resume(self) -> None:
         """Continue after a pause or an M0/M226 stop between groups."""
 
     @abstractmethod
-    def jog_cancel(self) -> None: ...
+    def jog_cancel(self) -> None:
+        """Stop a jog that is still moving."""
 
     @abstractmethod
     def emergency_stop(self) -> None:

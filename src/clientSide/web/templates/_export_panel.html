@@ -1,0 +1,44 @@
+{# Export tab: the PlotSettings form, generated from clientSide.web.settings_form.SECTIONS. #}
+<form id="settings-form" class="panel-form" autocomplete="off" novalidate>
+{% for title, fields in settings_sections %}
+  <fieldset class="group-box">
+    <legend>{{ title }}</legend>
+    {% for f in fields %}
+      {% if f.kind == "check" or f.kind == "rapid" %}
+        <div class="form-row form-row-check" title="{{ f.tip }}">
+          <label class="form-check">
+            <input class="form-check-input" type="checkbox" {% if f.kind == "rapid" %}id="rapid"{% else %}name="{{ f.name }}"{% endif %}>
+            <span class="form-check-label">{{ f.label }}</span>
+          </label>
+        </div>
+      {% else %}
+        <div class="form-row" title="{{ f.tip }}">
+          <label class="form-row-label" for="field-{{ f.name }}">{{ f.label }}</label>
+          {% if f.kind == "number" %}
+            <div class="input-group input-group-sm">
+              <input class="form-control" type="number" id="field-{{ f.name }}" name="{{ f.name }}"
+                     min="{{ f.min }}" max="{{ f.max }}" step="{{ f.step }}" data-decimals="{{ f.decimals }}">
+              {% if f.unit %}<span class="input-group-text">{{ f.unit }}</span>{% endif %}
+            </div>
+          {% elif f.kind == "text" %}
+            <input class="form-control form-control-sm font-monospace" type="text" id="field-{{ f.name }}" name="{{ f.name }}" spellcheck="false">
+          {% elif f.kind == "select" %}
+            <select class="form-select form-select-sm" id="field-{{ f.name }}" name="{{ f.name }}">
+              {% for value, text in f.options %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
+            </select>
+          {% elif f.kind == "piezo" %}
+            <select class="form-select form-select-sm" id="field-{{ f.name }}">
+              {% for name, commands in piezo_presets.items() %}
+                <option value="{{ commands[0] }}|{{ commands[1] }}">{{ name }}</option>
+              {% endfor %}
+              <option value="custom">Custom</option>
+            </select>
+          {% elif f.kind == "groups" %}
+            <div class="group-list" id="group-list"><span class="text-body-secondary">Open a design to list its groups</span></div>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endfor %}
+  </fieldset>
+{% endfor %}
+</form>

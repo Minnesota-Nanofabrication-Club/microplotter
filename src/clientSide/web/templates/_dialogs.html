@@ -1,0 +1,64 @@
+{# Modal dialogs: run-job confirmation, profile chooser, message box, About, and the user guide. #}
+
+<div class="modal" id="confirm-dialog" tabindex="-1" aria-labelledby="confirm-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="confirm-title">Run job</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="confirm-body"></div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">No</button>
+        <button class="btn btn-sm btn-primary" id="confirm-yes">Yes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="profile-dialog" tabindex="-1" aria-labelledby="profile-title">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="profile-title">Load machine profile</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p class="small text-body-secondary">Replaces the Export settings with a profile from <code>profiles/</code>.</p>
+        <select class="form-select form-select-sm" id="profile-select"></select>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-sm btn-primary" id="profile-load">Load</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="message-dialog" tabindex="-1" aria-labelledby="message-title">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="message-title"></h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="message-body"></div>
+      <div class="modal-footer"><button class="btn btn-sm btn-primary" data-bs-dismiss="modal">OK</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="about-dialog" tabindex="-1" aria-labelledby="about-title">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="about-title">About Microplotter</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <p><b>Microplotter</b> {{ app_version }}</p>
+        <p>SVG to G-code conversion, machine control and camera alignment for the nanofabClub microplotter.</p>
+        <p class="mb-0">See Help › User guide (F1) for how to use it.</p>
+      </div>
+      <div class="modal-footer"><button class="btn btn-sm btn-primary" data-bs-dismiss="modal">OK</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="guide-dialog" tabindex="-1" aria-labelledby="guide-title">
+  <div class="modal-dialog modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="guide-title">Microplotter user guide</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body guide">{% include "_guide.html" %}</div>
+      <div class="modal-footer"><button class="btn btn-sm btn-primary" data-bs-dismiss="modal">Close</button></div>
+    </div>
+  </div>
+</div>

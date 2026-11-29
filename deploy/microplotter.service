@@ -1,8 +1,8 @@
-# Installed to /etc/systemd/system/microplotter.service by pi-setup.sh
-# (@USER@ / @HOME@ are filled in). Override settings with
-#   sudo systemctl edit microplotter
+# systemd unit for the web service. pi-setup.sh installs it as
+# /etc/systemd/system/microplotter.service, replacing @USER@ and @HOME@.
+# Local changes belong in an override: sudo systemctl edit microplotter
 [Unit]
-Description=Microplotter web UI
+Description=Microplotter web interface
 After=network-online.target
 Wants=network-online.target
 
@@ -11,16 +11,16 @@ User=@USER@
 Group=@USER@
 WorkingDirectory=@HOME@/microplotter/current
 ExecStart=@HOME@/microplotter/current/.venv/bin/microplotter-web --host 0.0.0.0 --port 80
-# Bind port 80 without running as root.
+# Allows binding port 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 Environment=PYTHONUNBUFFERED=1
 Environment=MICROPLOTTER_DATA=@HOME@/.local/share/microplotter
 Environment=MICROPLOTTER_CAMERA=auto
-# Camera tweaks, e.g. mount orientation or resolution:
+# Camera settings (documented in docs/src/configuration.md):
 # Environment=MICROPLOTTER_CAMERA_ARGS=--hflip --vflip
 # Environment=MICROPLOTTER_CAMERA_WIDTH=1640
 # Environment=MICROPLOTTER_CAMERA_HEIGHT=1232
-# Optional GPIO (needs `pi-setup.sh --gpio`):
+# GPIO stop button and status LED (requires pi-setup.sh --gpio):
 # Environment=MICROPLOTTER_ESTOP_PIN=17
 # Environment=MICROPLOTTER_LED_PIN=27
 Restart=on-failure

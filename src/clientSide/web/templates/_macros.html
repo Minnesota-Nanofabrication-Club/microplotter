@@ -1,0 +1,10 @@
+{# One entry in a menu bar dropdown. `command` is handled by main.js; checkable entries show a tick when active. #}
+{% macro menu_item(command, label, shortcut="", icon="", checkable=False) %}
+<li>
+  <button class="dropdown-item menu-entry" data-command="{{ command }}"{% if checkable %} data-checkable{% endif %}>
+    <i class="bi {{ 'bi-' ~ icon if icon else '' }} menu-icon"></i>
+    <span class="menu-label">{{ label }}</span>
+    <span class="menu-shortcut">{{ shortcut }}</span>
+  </button>
+</li>
+{% endmacro %}

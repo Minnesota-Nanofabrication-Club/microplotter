@@ -1,8 +1,7 @@
-"""Background work.
+"""Background work for the Qt desktop app.
 
-Qt widgets may only be touched from the GUI thread, so long-running work
-(serial I/O, file parsing, motion planning) belongs in a QObject that is moved
-onto a QThread and reports back exclusively through signals.
+Qt widgets may only be used from the GUI thread, so serial I/O runs in a
+QObject moved to a QThread that reports back through signals.
 """
 
 from __future__ import annotations
@@ -40,10 +39,9 @@ class MachineWorker(QObject):
         self._streaming = False
         self._poll_timer: QTimer | None = None
 
-    # --------------------------------------------------------- connection
-
     @Slot(str, int)
     def open_port(self, port: str, baudrate: int) -> None:
+        """Connect to GRBL on ``port`` and start status polling."""
         self.close_port()
         grbl = Grbl(port, baudrate, on_status=self.status.emit, on_message=self.message.emit)
         self.busy.emit(True)
@@ -64,6 +62,7 @@ class MachineWorker(QObject):
 
     @Slot()
     def close_port(self) -> None:
+        """Stop polling and close the connection."""
         if self._poll_timer is not None:
             self._poll_timer.stop()
         if self._grbl is not None:
@@ -73,7 +72,7 @@ class MachineWorker(QObject):
 
     @Slot()
     def _poll(self) -> None:
-        """Idle-time status polling, so the GUI shows position and state."""
+        """Request and read a status report while idle."""
         if self._grbl is None:
             return
         try:
@@ -83,10 +82,9 @@ class MachineWorker(QObject):
             self.failed.emit(f"connection lost: {exc}")
             self.close_port()
 
-    # ----------------------------------------------------------- commands
-
     @Slot(str)
     def send_command(self, line: str) -> None:
+        """Send one line and report the replies; homing gets a two-minute timeout."""
         if self._grbl is None:
             self.failed.emit("not connected")
             return
@@ -103,6 +101,7 @@ class MachineWorker(QObject):
 
     @Slot(list)
     def run_job(self, lines: list[str]) -> None:
+        """Stream a program and report progress and the result."""
         if self._grbl is None:
             self.failed.emit("not connected")
             return
@@ -128,12 +127,12 @@ class MachineWorker(QObject):
             if self._poll_timer is not None and self._grbl is not None:
                 self._poll_timer.start()
 
-    # ------------------------------------------- real-time (any thread)
-
     def feed_hold(self) -> None:
+        """Feed hold (real-time)."""
         self._realtime("feed_hold")
 
     def resume(self) -> None:
+        """Cycle start (real-time)."""
         self._realtime("resume")
 
     def stop(self) -> None:
@@ -144,12 +143,15 @@ class MachineWorker(QObject):
             self._realtime("soft_reset")
 
     def soft_reset(self) -> None:
+        """Soft reset (real-time)."""
         self._realtime("soft_reset")
 
     def jog_cancel(self) -> None:
+        """Jog cancel (real-time)."""
         self._realtime("jog_cancel")
 
     def _realtime(self, name: str) -> None:
+        """Call a real-time method on the connection, reporting errors."""
         grbl = self._grbl
         if grbl is None:
             return
@@ -160,4 +162,5 @@ class MachineWorker(QObject):
 
     @property
     def last_status(self) -> GrblStatus | None:
+        """The most recent status report, or None."""
         return self._grbl.status if self._grbl else None

@@ -1,21 +1,19 @@
-"""Duet 3 (RepRapFirmware 3.x, standalone over Ethernet) backend.
+"""Duet 3 controller (RepRapFirmware 3, standalone mode, HTTP over Ethernet).
 
-UNTESTED against real hardware — written from the RRF HTTP API docs so the
-GRBL → Duet switch is a configuration change, not a rewrite. Check it on the
-bench before trusting it with a job.
+Written from the RepRapFirmware HTTP API documentation and not yet tested on
+a board.
 
-Differences from GRBL that this class hides from the rest of the app:
+This class hides the differences from GRBL:
 
-* Transport is HTTP (``rr_*`` requests) instead of serial.
-* Jobs are uploaded as a file and started with ``M32`` instead of streamed.
-* Status is a JSON object model instead of ``<Idle|MPos:...>`` strings.
-* ``M0`` means *stop the job* on RRF, so the program's between-group pauses
-  are rewritten to ``M226`` (pause) on upload.
-* Homing (``G28``) runs ``homeall.g`` and the piezo commands rely on CNC mode
-  (``M453`` in ``config.g``) — both are board configuration, not host code.
+* Commands and status use HTTP requests (``rr_gcode``, ``rr_reply``,
+  ``rr_model``) instead of a serial line.
+* A job is uploaded as a file and started with ``M32`` instead of streamed.
+* Status comes from the JSON object model.
+* ``M0`` stops a job on RepRapFirmware, so pauses between groups are rewritten
+  to ``M226`` on upload.
 
-Needs the Duet on the Pi's network: either the same LAN, or a USB-Ethernet
-adapter on the Pi with a static address (the built-in port goes to the laptop).
+Homing (``G28``) runs the board's ``homeall.g``, and ``M3``/``M5`` drive the
+piezo output only when CNC mode (``M453``) is set in ``config.g``.
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ _STATE_MAP = {
 
 
 def rrf_program(lines: list[str]) -> str:
-    """G-code for RRF: ``M0`` between groups becomes ``M226`` (pause, resume with M24)."""
+    """The program as uploaded to the Duet, with ``M0`` pauses replaced by ``M226``."""
     return "\n".join(_M0.sub(r"\1M226", line) for line in lines) + "\n"
 
 
@@ -49,6 +47,8 @@ _M0 = re.compile(r"^(\s*)M0+(?![\d.])", re.IGNORECASE)
 
 
 class DuetController(Controller):
+    """A Duet board at ``host`` (address or name), with its optional password."""
+
     kind = "duet"
 
     def __init__(self, host: str, password: str = "", *, timeout: float = 5.0, **kw) -> None:
@@ -58,10 +58,10 @@ class DuetController(Controller):
         self.timeout = timeout
         self._session: str | None = None
         self._open = False
-        self._lock = threading.Lock()  # one HTTP request at a time
+        self._lock = threading.Lock()
 
-    # ---------------------------------------------------------------- HTTP
     def _request(self, path: str, params: dict | None = None, body: bytes | None = None) -> bytes:
+        """Send an ``rr_*`` request and return the response body."""
         url = f"{self.base}/{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
@@ -77,6 +77,7 @@ class DuetController(Controller):
             raise MachineError(f"Duet at {self.base}: {exc}") from exc
 
     def _json(self, path: str, params: dict | None = None, body: bytes | None = None) -> dict:
+        """Send an ``rr_*`` request and decode the JSON response."""
         raw = self._request(path, params, body)
         try:
             return json.loads(raw or b"{}")
@@ -84,10 +85,11 @@ class DuetController(Controller):
             raise MachineError(f"bad reply from Duet: {raw[:80]!r}") from exc
 
     def _model(self, key: str) -> object:
+        """Read one key of the object model, e.g. ``state`` or ``move.axes``."""
         return self._json("rr_model", {"key": key, "flags": "d99fn"}).get("result")
 
-    # ----------------------------------------------------------- lifecycle
     def connect(self) -> str:
+        """Log in and read the board name and firmware version."""
         reply = self._json("rr_connect", {"password": self.password, "time": time.strftime("%Y-%m-%dT%H:%M:%S")})
         err = reply.get("err", 0)
         if err == 1:
@@ -103,6 +105,7 @@ class DuetController(Controller):
         return self.info
 
     def close(self) -> None:
+        """Log out."""
         if self._open:
             try:
                 self._request("rr_disconnect")
@@ -114,9 +117,11 @@ class DuetController(Controller):
 
     @property
     def is_open(self) -> bool:
+        """True after a successful :meth:`connect`."""
         return self._open
 
     def poll(self) -> None:
+        """Read the machine state and the axis positions."""
         status = self._model("state") or {}
         axes = self._model("move.axes") or []
         user = tuple(float(a.get("userPosition", 0.0)) for a in axes)
@@ -128,8 +133,8 @@ class DuetController(Controller):
             st.extra["message"] = box.get("message", "")
         self._emit_status(st)
 
-    # ------------------------------------------------------------ commands
     def command(self, line: str, timeout: float = 10.0) -> list[str]:
+        """Send G-code, collect the replies, and wait until the machine is idle again."""
         self._json("rr_gcode", {"gcode": line})
         deadline = time.monotonic() + timeout
         replies: list[str] = []
@@ -148,15 +153,19 @@ class DuetController(Controller):
         return replies
 
     def home(self) -> None:
+        """Home all axes (``G28``)."""
         self.command("G28", timeout=120.0)
 
     def unlock(self) -> None:
-        self.command("M999")  # reset after M112 / fault; the board reboots
+        """Reset the board after an emergency stop or fault (``M999``); the board restarts."""
+        self.command("M999")
 
     def jog(self, dx: float, dy: float, feed: float) -> None:
+        """Relative move (``G91``/``G1``/``G90``)."""
         self.command(f"G91\nG1 X{dx:.4f} Y{dy:.4f} F{feed:.0f}\nG90")
 
     def run_job(self, lines, *, progress=None, stop: threading.Event | None = None) -> None:
+        """Upload the program, start it with ``M32``, and follow its progress until it finishes."""
         total = len(lines)
         body = rrf_program(lines).encode("ascii", "replace")
         reply = self._json("rr_upload", {"name": JOB_PATH, "time": time.strftime("%Y-%m-%dT%H:%M:%S")}, body)
@@ -168,9 +177,9 @@ class DuetController(Controller):
         started = False
         while True:
             if stop is not None and stop.is_set():
-                self._json("rr_gcode", {"gcode": "M25"})  # pause (decelerates)
+                self._json("rr_gcode", {"gcode": "M25"})
                 time.sleep(0.5)
-                self._json("rr_gcode", {"gcode": "M0"})  # cancel the paused job
+                self._json("rr_gcode", {"gcode": "M0"})  # cancels the paused job
                 raise JobCancelled("stopped")
             self.poll()
             st = self.state.state
@@ -189,15 +198,18 @@ class DuetController(Controller):
         if progress:
             progress(total, total)
 
-    # ----------------------------------------------------------- real-time
     def pause(self) -> None:
+        """Pause the job (``M25``)."""
         self._json("rr_gcode", {"gcode": "M25"})
 
     def resume(self) -> None:
+        """Resume the job (``M24``); also continues after ``M226``."""
         self._json("rr_gcode", {"gcode": "M24"})
 
     def jog_cancel(self) -> None:
-        self._json("rr_gcode", {"gcode": "M410"})  # quick stop: abandon queued moves
+        """Quick stop: abandon queued moves (``M410``)."""
+        self._json("rr_gcode", {"gcode": "M410"})
 
     def emergency_stop(self) -> None:
-        self._json("rr_gcode", {"gcode": "M112"})  # needs unlock (M999) afterwards
+        """Emergency stop (``M112``); :meth:`unlock` is needed afterwards."""
+        self._json("rr_gcode", {"gcode": "M112"})

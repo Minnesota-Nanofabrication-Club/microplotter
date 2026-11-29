@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Git hook in ~/microplotter.git on the Pi: `git push pi main` deploys main.
+# post-receive hook of ~/microplotter.git on the Pi: each push to main is unpacked into a
+# new release directory and activated. Other branches are stored but not deployed.
 set -euo pipefail
 APP="$HOME/microplotter"
 while read -r _old new ref; do
   if [ "$ref" != refs/heads/main ]; then
-    echo "[pi] $ref pushed (only main is deployed)"
+    echo "[pi] $ref stored; only main is deployed"
     continue
   fi
   sha=$(git rev-parse --short "$new")
@@ -12,6 +13,6 @@ while read -r _old new ref; do
   mkdir -p "$rel"
   git archive "$new" | tar -x -C "$rel"
   echo "$sha" > "$rel/REVISION"
-  # The activation script comes from the pushed tree, so changes to it deploy themselves.
+  # Use the activation script from the pushed commit, so changes to it take effect immediately.
   bash "$rel/deploy/activate-release.sh" "$rel"
 done

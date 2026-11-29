@@ -1,4 +1,9 @@
-"""QApplication construction and the program entry point."""
+"""Qt desktop application: QApplication setup and the ``microplotter`` entry point.
+
+The desktop app needs the ``desktop`` extra (PySide6). It provides the same
+export and machine control as the web interface, for use on a computer
+connected directly to the GRBL board.
+"""
 
 from __future__ import annotations
 
@@ -60,6 +65,7 @@ def _dark_palette() -> QPalette:
 
 
 def _load_stylesheet() -> str:
+    """The application stylesheet from ``resources/style.qss``."""
     from importlib.resources import files
 
     qss = files("clientSide.resources").joinpath("style.qss")
@@ -77,6 +83,7 @@ def _install_sigint_handler(app: QApplication) -> None:
 
 
 def run(argv: Sequence[str] | None = None) -> int:
+    """Show the main window and run the event loop; returns the exit code."""
     app = create_app(argv)
     _install_sigint_handler(app)
 

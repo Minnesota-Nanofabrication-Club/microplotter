@@ -1,4 +1,4 @@
-"""GRBL connection, jogging, console and job controls."""
+"""Machine tab of the desktop app: GRBL connection, jog pad, console and job controls."""
 
 from __future__ import annotations
 
@@ -27,11 +27,17 @@ BAUD_RATES = ["115200", "250000", "57600", "38400", "9600"]
 
 
 class MachinePanel(QWidget):
+    """Controls for one GRBL connection, run by a :class:`MachineWorker` on its own thread.
+
+    Signals: ``status_message`` for the status bar, ``position_changed`` with the
+    work position (None when unknown), and ``run_requested`` when Run job is clicked.
+    """
+
     status_message = Signal(str)
     position_changed = Signal(object, object)  # work X, Y (None when unknown)
     run_requested = Signal()  # the central widget supplies the job
 
-    # Queued into the worker thread.
+    # Emitted to run worker slots on the worker thread (queued connections).
     _open = Signal(str, int)
     _close = Signal()
     _command = Signal(str)
@@ -62,7 +68,6 @@ class MachinePanel(QWidget):
         self._worker.job_finished.connect(self._on_job_finished)
         self._thread.start()
 
-        # Connection
         self.port = QComboBox(editable=True)
         self.refresh_btn = QPushButton("↻")
         self.refresh_btn.setToolTip("Rescan serial ports")
@@ -76,7 +81,6 @@ class MachinePanel(QWidget):
         self.state_label.setObjectName("state_badge")
         self._set_state("Disconnected")
 
-        # Digital readout: big monospace X / Y values.
         self.x_value = QLabel("—")
         self.y_value = QLabel("—")
         dro = QFrame()
@@ -107,7 +111,6 @@ class MachinePanel(QWidget):
         conn.addRow("State", state_row)
         conn.addRow(dro)
 
-        # Machine commands
         self.unlock_btn = QPushButton("Unlock ($X)")
         self.home_btn = QPushButton("Home ($H)")
         self.zero_btn = QPushButton("Set XY zero here")
@@ -133,18 +136,15 @@ class MachinePanel(QWidget):
         for i, b in enumerate((self.unlock_btn, self.home_btn, self.zero_btn, self.origin_btn, self.reset_btn)):
             cmds.addWidget(b, i // 2, i % 2)
 
-        # Jog
         self.jog_pad = JogPad()
         self.jog_pad.jog_requested.connect(self._jog)
         self.jog_pad.stop_requested.connect(self.jog_cancel)
         jog = QVBoxLayout()
         jog.addWidget(self.jog_pad)
 
-        # Console
         self.console = QLineEdit(placeholderText="G-code or $ command, Enter to send")
         self.console.returnPressed.connect(self._send_console)
 
-        # Job
         self.run_btn = QPushButton("▶  Run job")
         self.run_btn.setObjectName("run")
         self.pause_btn = QPushButton("❚❚  Pause")
@@ -193,8 +193,6 @@ class MachinePanel(QWidget):
         self.baud.setCurrentText(s.value("machine/baud", "115200", str))
         self._update_enabled()
 
-    # --------------------------------------------------------------- API
-
     def jog(self, dx: int, dy: int) -> None:
         """Jog one step in direction (dx, dy); used by the keyboard shortcuts."""
         if not self.can_run:
@@ -204,26 +202,29 @@ class MachinePanel(QWidget):
 
     @Slot()
     def jog_cancel(self) -> None:
+        """Cancel a running jog."""
         self._worker.jog_cancel()
 
     def run_job(self, lines: list[str]) -> None:
+        """Stream G-code lines to the machine."""
         self._run.emit(lines)
 
     @property
     def can_run(self) -> bool:
+        """True when connected and not busy."""
         return self._connected and not self._busy
 
     def shutdown(self) -> None:
+        """Stop any job, disconnect and end the worker thread."""
         if self._running:
             self._worker.stop()
         self._close.emit()
         self._thread.quit()
         self._thread.wait(5000)
 
-    # ------------------------------------------------------------- slots
-
     @Slot()
     def refresh_ports(self) -> None:
+        """Rescan the serial ports."""
         current = self.port.currentText()
         self.port.clear()
         for device, desc in list_ports():
@@ -234,6 +235,7 @@ class MachinePanel(QWidget):
 
     @Slot()
     def _toggle_connection(self) -> None:
+        """Connect to, or disconnect from, the selected port."""
         if self._connected:
             self._close.emit()
             return
@@ -255,6 +257,7 @@ class MachinePanel(QWidget):
 
     @Slot(str)
     def _on_connected(self, banner: str) -> None:
+        """Worker connected."""
         self._connected = True
         self.connect_btn.setText("Disconnect")
         self.status_message.emit(f"Connected: {banner}")
@@ -262,6 +265,7 @@ class MachinePanel(QWidget):
 
     @Slot()
     def _on_disconnected(self) -> None:
+        """Worker disconnected."""
         self._connected = False
         self.connect_btn.setText("Connect")
         self._set_state("Disconnected")
@@ -273,6 +277,7 @@ class MachinePanel(QWidget):
 
     @Slot(object)
     def _on_status(self, st: GrblStatus) -> None:
+        """Show a status report in the state badge and position readout."""
         self._set_state(st.state)
         pos = st.wpos or st.mpos
         if pos and len(pos) >= 2:
@@ -282,32 +287,38 @@ class MachinePanel(QWidget):
 
     @Slot(bool)
     def _on_busy(self, busy: bool) -> None:
+        """Track whether the worker is busy."""
         self._busy = busy
         self._update_enabled()
 
     @Slot(int, int)
     def _on_progress(self, done: int, total: int) -> None:
+        """Update the job progress bar."""
         self.progress.setValue(round(100 * done / total) if total else 100)
         self.progress.setFormat(f"{done}/{total} lines  %p%")
 
     @Slot()
     def _on_job_started(self) -> None:
+        """A job started."""
         self._running = True
         self.status_message.emit("Job started")
         self._update_enabled()
 
     @Slot(bool, str)
     def _on_job_finished(self, ok: bool, summary: str) -> None:
+        """A job ended; report how."""
         self._running = False
         self.status_message.emit(summary)
         self._update_enabled()
 
     @Slot(float, float, float)
     def _jog(self, dx: float, dy: float, feed: float) -> None:
+        """Send a relative jog move."""
         self._command.emit(f"$J=G91 G21 X{dx:.3f} Y{dy:.3f} F{feed:.0f}")
 
     @Slot()
     def _send_console(self) -> None:
+        """Send the console line."""
         line = self.console.text().strip()
         if line:
             self.status_message.emit(f"> {line}")
@@ -325,6 +336,7 @@ class MachinePanel(QWidget):
         self.state_label.style().polish(self.state_label)
 
     def _update_enabled(self) -> None:
+        """Enable controls according to the connection and busy state."""
         idle = self._connected and not self._busy
         for w in (self.unlock_btn, self.home_btn, self.zero_btn, self.origin_btn, self.console,
                   self.run_btn):

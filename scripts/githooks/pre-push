@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Local gate: pushing to the Pi runs the test suite first; a failure blocks the push.
-# Enabled by `make hooks` (git config core.hooksPath scripts/githooks).
+# Runs the test suite before a push to the "pi" remote and cancels the push if it fails.
+# Enabled by `make hooks`.
 remote_name="$1"
 [ "$remote_name" = pi ] || exit 0
-echo "pre-push: running tests before deploying to the Pi…"
-uv run pytest -q -x || { echo "pre-push: tests failed — push aborted"; exit 1; }
+echo "pre-push: running tests"
+uv run pytest -q -x || { echo "pre-push: tests failed, push cancelled"; exit 1; }

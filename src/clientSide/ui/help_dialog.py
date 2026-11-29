@@ -1,4 +1,4 @@
-"""Help › User guide: how to use the app, in one scrollable page."""
+"""Help › User guide of the desktop app."""
 
 from __future__ import annotations
 
@@ -103,6 +103,8 @@ error codes mean.</p>
 
 
 class HelpDialog(QDialog):
+    """The user guide in a scrollable window."""
+
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"{config.APP_DISPLAY_NAME} — User guide")
@@ -120,6 +122,7 @@ class HelpDialog(QDialog):
         layout.addWidget(buttons)
 
     def show_section(self, anchor: str) -> None:
+        """Show the guide scrolled to the section with id ``anchor``."""
         self.show()
         self.raise_()
         self.activateWindow()

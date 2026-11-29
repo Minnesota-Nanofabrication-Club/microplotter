@@ -1,4 +1,4 @@
-"""Toolpath preview: the bed, the strokes in plot order and the travel moves."""
+"""Toolpath preview of the desktop app: the bed, the strokes in plot order and the travel moves."""
 
 from __future__ import annotations
 
@@ -43,12 +43,14 @@ class PreviewView(QGraphicsView):
         self.grid_step = 10.0
 
     def set_bed(self, width: float, height: float) -> None:
+        """Change the bed size and refit."""
         bed = QRectF(0, 0, width, height)
         if bed != self._bed or not self.scene().items():
             self._bed = bed
             self._redraw(refit=True)
 
     def set_job(self, job: PlotJob | None, refit: bool = False) -> None:
+        """Show a job (None to clear)."""
         self._job = job
         self._redraw(refit)
 
@@ -68,6 +70,7 @@ class PreviewView(QGraphicsView):
         self._marker.setZValue(10)
 
     def _redraw(self, refit: bool) -> None:
+        """Rebuild the scene: bed, grid, axes, travel moves, strokes and head marker."""
         scene = self.scene()
         marker_pos = self._marker.rect().center() if self._marker is not None else None
         scene.clear()
@@ -143,6 +146,7 @@ class PreviewView(QGraphicsView):
         painter.restore()
 
     def _group_colors(self, job: PlotJob) -> dict[str, QColor]:
+        """A distinct, visible colour for each group."""
         background = BED_FILL
         colors: dict[str, QColor] = {}
         seen: list[str] = []
@@ -160,18 +164,22 @@ class PreviewView(QGraphicsView):
 
     @staticmethod
     def _pen(color: QColor, width: float) -> QPen:
+        """A pen whose width stays constant at every zoom level."""
         pen = QPen(color, width)
         pen.setCosmetic(True)  # constant on-screen width at any zoom
         return pen
 
     def fit(self) -> None:
+        """Zoom to show the whole scene."""
         self.fitInView(self.scene().sceneRect(), Qt.AspectRatioMode.KeepAspectRatio)
 
     def wheelEvent(self, event: QWheelEvent) -> None:
+        """Zoom in or out about the pointer."""
         factor = 1.25 if event.angleDelta().y() > 0 else 0.8
         self.scale(factor, factor)
         self.viewport().update()  # repaint the overlay
 
     def resizeEvent(self, event) -> None:
+        """Refit after resizing."""
         super().resizeEvent(event)
         self.fit()

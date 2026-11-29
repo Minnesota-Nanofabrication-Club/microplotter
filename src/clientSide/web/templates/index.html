@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import menu_item %}
+
+{% block body %}
+<div class="app" id="app">
+
+  <nav class="menubar" aria-label="Main menu">
+    <div class="dropdown">
+      <button class="menubar-item" data-bs-toggle="dropdown"><u>F</u>ile</button>
+      <ul class="dropdown-menu">
+        {{ menu_item("open", "Open SVG…", "Ctrl+O", "folder2-open") }}
+        {{ menu_item("export", "Export G-code…", "Ctrl+E", "download") }}
+        <li><hr class="dropdown-divider"></li>
+        {{ menu_item("profile", "Load machine profile…", "", "sliders") }}
+      </ul>
+    </div>
+    <div class="dropdown">
+      <button class="menubar-item" data-bs-toggle="dropdown"><u>V</u>iew</button>
+      <ul class="dropdown-menu">
+        {{ menu_item("fit", "Fit preview", "Ctrl+0", "arrows-fullscreen") }}
+        <li><hr class="dropdown-divider"></li>
+        {{ menu_item("toggle-camera", "Camera", "", "check-lg", checkable=True) }}
+        {{ menu_item("toggle-log", "Log", "", "check-lg", checkable=True) }}
+      </ul>
+    </div>
+    <div class="dropdown">
+      <button class="menubar-item" data-bs-toggle="dropdown"><u>M</u>achine</button>
+      <ul class="dropdown-menu">
+        {{ menu_item("jog-up", "Jog Y+", "Ctrl+↑") }}
+        {{ menu_item("jog-down", "Jog Y−", "Ctrl+↓") }}
+        {{ menu_item("jog-left", "Jog X−", "Ctrl+←") }}
+        {{ menu_item("jog-right", "Jog X+", "Ctrl+→") }}
+        {{ menu_item("jog-cancel", "Cancel jog", "Esc") }}
+      </ul>
+    </div>
+    <div class="dropdown">
+      <button class="menubar-item" data-bs-toggle="dropdown"><u>H</u>elp</button>
+      <ul class="dropdown-menu">
+        {{ menu_item("guide", "User guide", "F1", "question-circle") }}
+        {{ menu_item("shortcuts", "Keyboard shortcuts", "", "keyboard") }}
+        <li><hr class="dropdown-divider"></li>
+        {{ menu_item("about", "About", "", "info-circle") }}
+      </ul>
+    </div>
+  </nav>
+
+  <div class="toolbar" role="toolbar">
+    <button class="tool" data-command="open" title="Open an SVG design (Ctrl+O)"><i class="bi bi-folder2-open"></i> Open SVG</button>
+    <button class="tool" data-command="export" title="Write the design as GRBL G-code (Ctrl+E)"><i class="bi bi-download"></i> Export G-code</button>
+    <span class="tool-separator"></span>
+    <button class="tool" data-command="fit" title="Zoom the preview to show the whole bed (Ctrl+0)"><i class="bi bi-arrows-fullscreen"></i> Fit preview</button>
+    <input type="file" id="file-input" accept=".svg,image/svg+xml" hidden>
+  </div>
+
+  <div class="workspace">
+    <main class="central">
+      <section class="preview-pane" id="drop-zone">
+        <header class="preview-header">
+          <h1>Microplotter</h1>
+          <span class="file-label" id="file-label">No design loaded — File › Open SVG…</span>
+        </header>
+        <div class="preview-frame"><canvas id="preview"></canvas></div>
+        <p class="summary" id="summary" hidden></p>
+        <p class="warnings" id="warnings" hidden></p>
+      </section>
+
+      <div class="splitter splitter-v" data-resize="tabs" data-edge="left"></div>
+
+      <section class="tabs-pane" id="tabs-pane">
+        <ul class="nav nav-tabs" role="tablist">
+          <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-export" type="button" title="How the SVG is turned into G-code">Export</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-machine" type="button" title="Connect to the plotter, move the head and run jobs">Machine</button></li>
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane show active" id="tab-export">
+            <div class="pane-scroll">{% include "_export_panel.html" %}</div>
+            <div class="pane-footer">
+              <button class="btn btn-primary btn-sm w-100" data-command="export" id="export-button" title="Save the design as a G-code file (Ctrl+E)">Export G-code…</button>
+            </div>
+          </div>
+          <div class="tab-pane" id="tab-machine">
+            <div class="pane-scroll">{% include "_machine_panel.html" %}</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="splitter splitter-v" data-resize="camera" data-edge="left" data-dock="camera"></div>
+
+    {% include "_camera_dock.html" %}
+  </div>
+
+  <div class="splitter splitter-h" data-resize="log" data-edge="top" data-dock="log"></div>
+
+  <section class="dock dock-log" id="dock-log">
+    <header class="dock-title">Log <button class="dock-close" data-command="toggle-log" title="Hide the log (View › Log)"><i class="bi bi-x-lg"></i></button></header>
+    <pre class="log" id="log"></pre>
+  </section>
+
+  <footer class="statusbar">
+    <span class="status-message" id="status-message">Ready</span>
+    <span class="status-link" id="status-link" title="Connection to the Raspberry Pi">Offline</span>
+    <span class="status-version">v{{ app_version }}</span>
+  </footer>
+</div>
+
+{% include "_dialogs.html" %}
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% endblock %}

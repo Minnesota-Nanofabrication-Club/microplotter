@@ -1,0 +1,117 @@
+{# Machine tab: connection, job, jog pad, machine commands and console. Enabled states are managed by machine-panel.js. #}
+<div class="panel-form">
+  <fieldset class="group-box">
+    <legend>Connection</legend>
+    <div class="form-row" title="Motion controller type">
+      <label class="form-row-label" for="board">Board</label>
+      <select class="form-select form-select-sm" id="board">
+        <option value="grbl">GRBL (USB or UART)</option>
+        <option value="duet">Duet 3 (Ethernet)</option>
+      </select>
+    </div>
+    <div class="form-row board-grbl" title="Serial port of the Arduino running GRBL (e.g. /dev/ttyUSB0)">
+      <label class="form-row-label" for="port">Port</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control font-monospace" id="port" list="port-list" spellcheck="false">
+        <datalist id="port-list"></datalist>
+        <button class="btn btn-outline-secondary" type="button" id="ports-refresh" title="Rescan serial ports"><i class="bi bi-arrow-clockwise"></i></button>
+      </div>
+    </div>
+    <div class="form-row board-grbl" title="Serial speed; GRBL 1.1 uses 115200 by default">
+      <label class="form-row-label" for="baud">Baud</label>
+      <input class="form-control form-control-sm" id="baud" list="baud-list" value="115200" inputmode="numeric">
+      <datalist id="baud-list"><option>115200</option><option>250000</option><option>57600</option><option>38400</option><option>9600</option></datalist>
+    </div>
+    <div class="form-row board-duet" title="IP address or host name of the Duet" hidden>
+      <label class="form-row-label" for="duet-host">Host</label>
+      <input class="form-control form-control-sm font-monospace" id="duet-host" spellcheck="false">
+    </div>
+    <div class="form-row board-duet" title="Board password set with M551 (empty if none)" hidden>
+      <label class="form-row-label" for="duet-password">Password</label>
+      <input class="form-control form-control-sm" id="duet-password" type="password">
+    </div>
+    <div class="form-row form-row-full">
+      <button class="btn btn-primary btn-sm w-100" id="connect" title="Open or close the connection to the board">Connect</button>
+    </div>
+    <div class="form-row" title="Machine state reported by the board (Idle, Run, Hold, Jog, Alarm…)">
+      <span class="form-row-label">State</span>
+      <span><span class="state-badge" id="state" data-state="disconnected">Disconnected</span></span>
+    </div>
+    <div class="dro" title="Head position in work coordinates (mm)">
+      <span class="dro-axis">X</span><span class="dro-value" id="dro-x">—</span>
+      <span class="dro-axis">Y</span><span class="dro-value" id="dro-y">—</span>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Job</legend>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-run" id="run-job" data-enable="idle" title="Send the current design to the machine (starts from the work origin)"><i class="bi bi-play-fill"></i> Run job</button>
+      <button class="btn btn-sm btn-stop" data-action="stop" data-enable="connected" title="Stop the job and switch the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="pause" data-enable="connected" title="Feed hold: decelerate and pause the running job"><i class="bi bi-pause-fill"></i> Pause</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="resume" data-enable="connected" title="Continue after a pause or an M0 stop between groups"><i class="bi bi-skip-end-fill"></i> Resume</button>
+    </div>
+    <div class="progress job-progress" role="progressbar" aria-label="Job progress">
+      <div class="progress-bar" id="job-bar" style="width: 0%"></div>
+      <span class="job-progress-text" id="job-text"></span>
+    </div>
+    <p class="hint">Resume also continues after an M0 pause between groups.</p>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Jog</legend>
+    <div class="jog-pad">
+      <button data-jog="-1,1" title="Move X− Y+ by one step">↖</button>
+      <button data-jog="0,1" title="Move Y+ by one step  (Ctrl+Up)">↑</button>
+      <button data-jog="1,1" title="Move X+ Y+ by one step">↗</button>
+      <button data-jog="-1,0" title="Move X− by one step  (Ctrl+Left)">←</button>
+      <button class="jog-stop" id="jog-stop" title="Cancel the current jog move  (Esc)">■</button>
+      <button data-jog="1,0" title="Move X+ by one step  (Ctrl+Right)">→</button>
+      <button data-jog="-1,-1" title="Move X− Y− by one step">↙</button>
+      <button data-jog="0,-1" title="Move Y− by one step  (Ctrl+Down)">↓</button>
+      <button data-jog="1,-1" title="Move X+ Y− by one step">↘</button>
+    </div>
+    <div class="form-row" title="Distance moved per arrow click">
+      <label class="form-row-label" for="jog-step">Step</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="jog-step" min="0.001" max="100" step="0.001" data-decimals="3">
+        <span class="input-group-text">mm</span>
+      </div>
+    </div>
+    <div class="form-row">
+      <span class="form-row-label"></span>
+      <div class="btn-group btn-group-sm step-presets" id="step-presets" role="group">
+        {% for mm in ["0.01", "0.1", "1", "10"] %}
+          <button type="button" class="btn btn-outline-secondary" data-step="{{ mm }}" title="Step {{ mm }} mm per click">{{ mm }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <div class="form-row" title="Speed of jog moves">
+      <label class="form-row-label" for="jog-feed">Feed</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="jog-feed" min="1" max="10000" step="10" data-decimals="0">
+        <span class="input-group-text">mm/min</span>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Machine</legend>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-outline-secondary" data-action="unlock" data-enable="idle" title="Clear an alarm lock without homing. Only do this if you know where the head is.">Unlock ($X)</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="home" data-enable="idle" title="Run the homing cycle to find the limit switches (needs homing enabled, $22=1)">Home ($H)</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="zero" data-enable="idle" title="Make the current head position the work origin X0 Y0; jobs start from here">Set XY zero here</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="origin" data-enable="idle" title="Move the head to the work origin X0 Y0">Go to XY zero</button>
+      <button class="btn btn-sm btn-outline-danger" data-action="reset" data-enable="connected" title="Soft reset GRBL: stops motion immediately and turns the piezo off">Soft reset</button>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Console</legend>
+    <form id="console" class="input-group input-group-sm" autocomplete="off">
+      <input class="form-control font-monospace" id="console-input" data-enable="idle" placeholder="G-code or $ command, Enter to send"
+             title="Send a raw G-code line or $ command, e.g. $$ to list GRBL settings" spellcheck="false">
+      <button class="btn btn-outline-secondary" data-enable="idle">Send</button>
+    </form>
+  </fieldset>
+</div>

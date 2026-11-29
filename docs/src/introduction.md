@@ -1,38 +1,39 @@
 # Microplotter software
 
-Control software for the nanofabClub microplotter, a GRBL/Duet-driven XY stage
-that deposits material through a piezo-actuated micropipette.
+The microplotter is an XY stage that deposits material through a
+piezo-actuated micropipette. Its software converts SVG designs to G-code,
+controls the motion board, and shows a live camera image for alignment.
 
-It runs as a **web app on a Raspberry Pi 4** that sits at the machine. You use
-it from any browser: no software to install on the laptop.
+The software runs on a Raspberry Pi 4 attached to the machine and is used
+through a web browser. The Pi serves the interface at `http://microplotter.local`
+and, on its Ethernet port, at `http://10.42.0.1`. A Qt desktop application with
+the same functions is also included.
 
-- **Ethernet cable** (laptop ↔ Pi): open <http://10.42.0.1> or <http://microplotter.local>
-- **Wi-Fi** (same network as the Pi): open <http://microplotter.local>
+## Components
 
-## What it does
-
-- Loads an **SVG design**, places it on the bed and turns it into **G-code**
-  (physical size or fit-to-bed, layer/colour selection, path ordering)
-- Shows a **toolpath preview** with the live head position
-- **Connects to the motion board** (GRBL 1.1 over USB today, Duet 3 later),
-  jogs, homes, sets work zero and streams jobs with pause/resume/stop
-- Streams the **Pi camera** with an alignment crosshair and snapshots
-
-## Pages
-
-- [Raspberry Pi: web UI, camera, deployment](./raspberry-pi.md): choosing and
-  flashing the OS, networking, the camera, and the test → deploy workflow
-- [SVG → G-code export](./gcode-export.md): how designs become G-code, every
-  setting, and the command-line tool
-- [GRBL → Duet 3 migration notes](./grbl-to-duet.md): what changes when the
-  Arduino/GRBL board is replaced by a Duet 3
-
-## Quick start for developers
-
-```sh
-make dev       # web UI on http://localhost:8000 with a simulated GRBL board (port "sim") and test camera
-make test      # test suite
-make deploy    # test locally → push to the Pi → Pi re-tests → live, with automatic rollback
+```text
+ browser ── HTTP ──► Raspberry Pi 4
+                      microplotter-web (Flask, port 80)
+                        ├─ SVG → G-code         clientSide.gcode
+                        ├─ machine control      clientSide.machine ── USB serial ──► Arduino + GRBL 1.1
+                        │                                           └ Ethernet ──────► Duet 3 (planned)
+                        └─ camera stream        clientSide.camera ─── CSI / USB ────► camera
 ```
 
-Source: <https://github.com/Minnesota-Nanofabrication-Club/microplotter>
+| Package | Contents |
+| --- | --- |
+| `clientSide.gcode` | SVG parsing, placement, path ordering, G-code generation, the GRBL serial protocol, and the `microplotter-gcode` command-line tool |
+| `clientSide.machine` | The `Controller` interface, the GRBL and Duet controllers, a GRBL simulator, the worker thread shared by web clients, and optional GPIO |
+| `clientSide.camera` | Camera discovery and Motion-JPEG capture through `rpicam-vid` or `ffmpeg` |
+| `clientSide.web` | The Flask application: page templates, static files and the JSON API |
+| `clientSide.ui` | The Qt desktop application (optional `desktop` extra) |
+
+## Contents
+
+- [Using the web interface](./user-guide.md) describes every panel, menu and shortcut.
+- [Raspberry Pi](./raspberry-pi.md), [Networking](./networking.md) and
+  [Configuration](./configuration.md) cover installing and configuring the Pi.
+- [SVG to G-code](./gcode-export.md), [Motion controllers](./controllers.md),
+  [Camera](./camera.md) and [Web API](./web-api.md) are the technical reference.
+- [Development and deployment](./development.md) covers the repository, the
+  `make` targets and the release process.

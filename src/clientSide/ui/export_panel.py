@@ -1,4 +1,4 @@
-"""Form for :class:`PlotSettings` plus the layer/colour selection list."""
+"""Export tab of the desktop app: the :class:`PlotSettings` form and the layer/colour checklist."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ PIEZO_PRESETS = {
 
 
 def _spin(lo: float, hi: float, value: float, step: float = 1.0, decimals: int = 3, suffix: str = "") -> QDoubleSpinBox:
+    """A spin box with range, step, decimals and unit suffix that reports changes when editing finishes."""
     box = QDoubleSpinBox()
     box.setRange(lo, hi)
     box.setDecimals(decimals)
@@ -52,7 +53,6 @@ class ExportPanel(QWidget):
         self._debounce.timeout.connect(lambda: self.settings_changed.emit(self.settings()))
 
         s = settings
-        # Piezo
         self.piezo_preset = QComboBox()
         self.piezo_preset.addItems(PIEZO_PRESETS)
         self.tool_on = QLineEdit(s.tool_on)
@@ -69,7 +69,6 @@ class ExportPanel(QWidget):
         piezo.addRow("Dwell after on", self.on_dwell)
         piezo.addRow("Dwell after off", self.off_dwell)
 
-        # Motion
         self.feed = _spin(1, 20000, s.feed_rate, 10, 1, "mm/min")
         self.rapid = QCheckBox("Travel with G0 rapids")
         self.rapid.setChecked(s.travel_rate is None)
@@ -82,7 +81,6 @@ class ExportPanel(QWidget):
         motion.addRow(self.rapid)
         motion.addRow("Travel feed", self.travel)
 
-        # Placement
         self.mode = QComboBox()
         self.mode.addItem("Physical SVG size", "physical")
         self.mode.addItem("Fit to bed", "fit")
@@ -112,7 +110,6 @@ class ExportPanel(QWidget):
         place.addRow("Offset Y", self.off_y)
         place.addRow(self.flip)
 
-        # Paths
         self.group_by = QComboBox()
         self.group_by.addItem("Layer", "layer")
         self.group_by.addItem("Colour", "color")
@@ -184,9 +181,8 @@ class ExportPanel(QWidget):
             w.textEdited.connect(self._sync_preset)
         self.group_list.itemChanged.connect(self._changed)
 
-    # --------------------------------------------------------------- state
-
     def settings(self) -> PlotSettings:
+        """The settings shown in the form."""
         checked = [
             self.group_list.item(i).text()
             for i in range(self.group_list.count())
@@ -239,14 +235,14 @@ class ExportPanel(QWidget):
         self._include = []  # only applies to the first population
         self.group_list.blockSignals(False)
 
-    # ------------------------------------------------------------- helpers
-
     @Slot()
     def _changed(self) -> None:
+        """Restart the debounce timer."""
         self._debounce.start()
 
     @Slot()
     def _update_mode_fields(self) -> None:
+        """Enable the fields that apply to the chosen scaling mode."""
         fit = self.mode.currentData() == "fit"
         self.align.setEnabled(not fit)
         self.scale.setEnabled(not fit)
@@ -254,6 +250,7 @@ class ExportPanel(QWidget):
 
     @Slot(str)
     def _apply_preset(self, name: str) -> None:
+        """Fill the on/off commands from a piezo preset."""
         commands = PIEZO_PRESETS.get(name)
         if commands is None:
             return
@@ -263,6 +260,7 @@ class ExportPanel(QWidget):
 
     @Slot()
     def _sync_preset(self) -> None:
+        """Select the preset matching the typed commands, or Custom."""
         current = (self.tool_on.text().strip(), self.tool_off.text().strip())
         name = next((k for k, v in PIEZO_PRESETS.items() if v == current), "Custom")
         self.piezo_preset.blockSignals(True)

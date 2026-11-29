@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# One-time setup, run ON THE PI (Raspberry Pi OS Lite 64-bit, Bookworm or Trixie).
-# From the laptop:  make pi-setup        (copies this folder over and runs it)
+# Prepares a Raspberry Pi (Raspberry Pi OS Lite 64-bit, Bookworm or Trixie) to run
+# the microplotter web service. `make pi-setup` copies deploy/ to the Pi and runs it.
 #
-#   bash pi-setup.sh [--no-eth-share] [--gpio] [--uart]
+#   pi-setup.sh [--no-eth-share] [--gpio] [--uart]
 #
-#   --no-eth-share  don't run a DHCP server on eth0 (use this if the Pi's
-#                   Ethernet goes to a building network instead of your laptop)
-#   --gpio          install the GPIO extra (stop button / status LED)
-#   --uart          enable the GPIO 14/15 UART as /dev/serial0 for a GRBL board
-#                   wired to the header instead of USB (needs a 5 V↔3.3 V level shifter)
+#   --no-eth-share  do not run a DHCP server on eth0; use when eth0 is connected to a
+#                   network that already has one
+#   --gpio          install the GPIO support (stop button, status LED)
+#   --uart          enable the UART on GPIO 14/15 as /dev/serial0, for a GRBL board wired
+#                   to the header; the Arduino's 5 V TX needs a level shifter to 3.3 V
 #
-# Safe to run again; every step is idempotent.
+# Every step can be repeated safely.
 set -euo pipefail
 
 ETH_SHARE=1 GPIO=0 UART=0
@@ -29,31 +29,31 @@ APP="$HOME/microplotter"
 REPO="$HOME/microplotter.git"
 say() { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
 
-[ "$(id -u)" -ne 0 ] || { echo "run as your normal user (it uses sudo where needed), not root" >&2; exit 1; }
+[ "$(id -u)" -ne 0 ] || { echo "Run as the regular user; the script uses sudo where needed." >&2; exit 1; }
 
-say "packages"
+say "Packages"
 sudo apt-get update -q
-PKGS=(git curl ca-certificates avahi-daemon dnsmasq-base)
+PKGS=(git curl ca-certificates avahi-daemon dnsmasq-base ffmpeg)
 command -v rpicam-vid >/dev/null || PKGS+=(rpicam-apps-lite)
 [ "$GPIO" = 1 ] && PKGS+=(swig liblgpio-dev)
 sudo apt-get install -y -q "${PKGS[@]}"
 
-say "uv (Python toolchain; installs Python 3.14 per project, independent of the OS python)"
+say "uv (installs the Python version and packages each release needs)"
 if ! command -v "$HOME/.local/bin/uv" >/dev/null; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
 fi
 "$HOME/.local/bin/uv" --version
 
-say "groups: serial (dialout), camera (video), gpio"
+say "Groups: dialout (serial ports), video (cameras), gpio"
 for g in dialout video gpio; do
   getent group "$g" >/dev/null && sudo usermod -aG "$g" "$ME"
 done
 
-say "udev: stable /dev/grbl symlink for the Arduino"
+say "udev rule: /dev/grbl for the Arduino"
 sudo install -m 644 "$HERE/99-microplotter.rules" /etc/udev/rules.d/99-microplotter.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=tty || true
 
-say "app directories and push-to-deploy git repo"
+say "Release directory and deployment repository"
 mkdir -p "$APP/releases" "$HOME/.local/share/microplotter"
 if [ ! -d "$REPO" ]; then
   git init -q --bare -b main "$REPO"
@@ -65,12 +65,12 @@ else
   [ -f "$APP/deploy.env" ] || : > "$APP/deploy.env"
 fi
 
-say "systemd service (port 80)"
+say "systemd service on port 80"
 sed -e "s|@USER@|$ME|g" -e "s|@HOME@|$HOME|g" "$HERE/microplotter.service" \
   | sudo tee /etc/systemd/system/microplotter.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable microplotter >/dev/null
-# Let deploys restart the service without a password prompt.
+# Deployments restart the service without a password prompt.
 SUDOERS=$(mktemp)
 cat > "$SUDOERS" <<EOF
 $ME ALL=(root) NOPASSWD: /usr/bin/systemctl restart microplotter, /usr/bin/systemctl start microplotter, /usr/bin/systemctl stop microplotter
@@ -79,7 +79,7 @@ sudo visudo -cf "$SUDOERS" >/dev/null && sudo install -m 440 "$SUDOERS" /etc/sud
 rm -f "$SUDOERS"
 
 if [ "$ETH_SHARE" = 1 ]; then
-  say "Ethernet: Pi = 10.42.0.1, laptop gets an address by DHCP (no gateway pushed)"
+  say "Ethernet: 10.42.0.1, with DHCP for the connected computer"
   sudo install -d /etc/NetworkManager/dnsmasq-shared.d
   sudo install -m 644 "$HERE/dnsmasq-shared.conf" /etc/NetworkManager/dnsmasq-shared.d/microplotter.conf
   if ! nmcli -t -f NAME con show | grep -qx microplotter-eth; then
@@ -87,28 +87,27 @@ if [ "$ETH_SHARE" = 1 ]; then
       ipv4.method shared ipv4.addresses 10.42.0.1/24 ipv6.method link-local \
       connection.autoconnect yes connection.autoconnect-priority 100 >/dev/null
   fi
-  # Applies the next time the cable is (re)plugged or on reboot, so we don't
-  # cut off an SSH session that is running over eth0 right now.
+  # The profile takes effect when the cable is next connected or after a reboot, so an
+  # SSH session running over eth0 is not interrupted.
 fi
 
 if [ "$UART" = 1 ]; then
-  say "UART on GPIO 14/15 → /dev/serial0 (serial console off)"
+  say "UART on GPIO 14/15 as /dev/serial0 (serial console disabled)"
   sudo raspi-config nonint do_serial_cons 1
   sudo raspi-config nonint do_serial_hw 0
 fi
 
-say "camera"
+say "Camera"
 if rpicam-hello --list-cameras 2>&1 | grep -q "Available cameras"; then
   rpicam-hello --list-cameras 2>&1 | sed -n '1,6p'
 else
-  echo "No camera detected. Check the ribbon (contacts toward the HDMI ports on a Pi 4),"
-  echo "and for non-Raspberry-Pi cameras add the right dtoverlay to /boot/firmware/config.txt."
+  echo "No Raspberry Pi camera detected. On a Pi 4 the ribbon's contacts face the HDMI ports;"
+  echo "cameras from other vendors need their dtoverlay in /boot/firmware/config.txt."
 fi
 
-say "done"
+say "Done"
 cat <<EOF
-Next, on your laptop:
-  make deploy          # tests locally, pushes to the Pi, Pi tests + goes live
-Then open  http://$(hostname).local  (Wi-Fi or Ethernet)  or  http://10.42.0.1  (Ethernet cable).
-A reboot is needed once for the new groups$( [ "$UART" = 1 ] && echo ", UART" )$( [ "$ETH_SHARE" = 1 ] && echo " and Ethernet sharing" ): sudo reboot
+Reboot once to apply the group membership$( [ "$UART" = 1 ] && echo ", the UART" )$( [ "$ETH_SHARE" = 1 ] && echo " and the Ethernet profile" ): sudo reboot
+Then deploy from the development computer with: make deploy
+The interface is served at http://$(hostname).local and, over Ethernet, http://10.42.0.1
 EOF
