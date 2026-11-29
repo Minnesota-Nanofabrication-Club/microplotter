@@ -8,8 +8,9 @@
     <div class="dropdown">
       <button class="menubar-item" data-bs-toggle="dropdown"><u>F</u>ile</button>
       <ul class="dropdown-menu">
-        {{ menu_item("open", "Open SVG…", "Ctrl+O", "folder2-open") }}
-        {{ menu_item("export", "Export G-code…", "Ctrl+E", "download") }}
+        {{ menu_item("open", "Open SVG or G-code…", "Ctrl+O", "folder2-open") }}
+        {{ menu_item("export", "Save G-code…", "Ctrl+E", "download") }}
+        {{ menu_item("regenerate", "Regenerate G-code from SVG", "", "arrow-repeat") }}
         <li><hr class="dropdown-divider"></li>
         {{ menu_item("profile", "Load machine profile…", "", "sliders") }}
       </ul>
@@ -17,6 +18,8 @@
     <div class="dropdown">
       <button class="menubar-item" data-bs-toggle="dropdown"><u>V</u>iew</button>
       <ul class="dropdown-menu">
+        {{ menu_item("show-preview", "Preview", "Alt+1", "bounding-box") }}
+        {{ menu_item("show-editor", "G-code editor", "Alt+2", "code-slash") }}
         {{ menu_item("fit", "Fit preview", "Ctrl+0", "arrows-fullscreen") }}
         <li><hr class="dropdown-divider"></li>
         {{ menu_item("toggle-camera", "Camera", "", "check-lg", checkable=True) }}
@@ -26,11 +29,15 @@
     <div class="dropdown">
       <button class="menubar-item" data-bs-toggle="dropdown"><u>M</u>achine</button>
       <ul class="dropdown-menu">
-        {{ menu_item("jog-up", "Jog Y+", "Ctrl+↑") }}
-        {{ menu_item("jog-down", "Jog Y−", "Ctrl+↓") }}
-        {{ menu_item("jog-left", "Jog X−", "Ctrl+←") }}
-        {{ menu_item("jog-right", "Jog X+", "Ctrl+→") }}
+        {{ menu_item("jog-up", "Jog Y+", "↑") }}
+        {{ menu_item("jog-down", "Jog Y−", "↓") }}
+        {{ menu_item("jog-left", "Jog X−", "←") }}
+        {{ menu_item("jog-right", "Jog X+", "→") }}
+        {{ menu_item("jog-z-up", "Jog Z+", "Page Up") }}
+        {{ menu_item("jog-z-down", "Jog Z−", "Page Down") }}
         {{ menu_item("jog-cancel", "Cancel jog", "Esc") }}
+        <li><hr class="dropdown-divider"></li>
+        {{ menu_item("stop", "Stop", "", "stop-fill") }}
       </ul>
     </div>
     <div class="dropdown">
@@ -45,11 +52,13 @@
   </nav>
 
   <div class="toolbar" role="toolbar">
-    <button class="tool" data-command="open" title="Open an SVG design (Ctrl+O)"><i class="bi bi-folder2-open"></i> Open SVG</button>
-    <button class="tool" data-command="export" title="Write the design as GRBL G-code (Ctrl+E)"><i class="bi bi-download"></i> Export G-code</button>
+    <button class="tool" data-command="open" title="Open an SVG design or a G-code file (Ctrl+O)"><i class="bi bi-folder2-open"></i> Open</button>
+    <button class="tool" data-command="export" title="Download the G-code program (Ctrl+E)"><i class="bi bi-download"></i> Save G-code</button>
     <span class="tool-separator"></span>
     <button class="tool" data-command="fit" title="Zoom the preview to show the whole bed (Ctrl+0)"><i class="bi bi-arrows-fullscreen"></i> Fit preview</button>
-    <input type="file" id="file-input" accept=".svg,image/svg+xml" hidden>
+    <span class="tool-separator"></span>
+    <button class="tool tool-stop" data-command="stop" title="Stop the job or reset the machine; switches the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
+    <input type="file" id="file-input" accept=".svg,image/svg+xml,.gcode,.gc,.g,.nc,.ngc,.tap,.txt" hidden>
   </div>
 
   <div class="workspace">
@@ -57,9 +66,27 @@
       <section class="preview-pane" id="drop-zone">
         <header class="preview-header">
           <h1>Microplotter</h1>
-          <span class="file-label" id="file-label">No design loaded — File › Open SVG…</span>
+          <span class="file-label" id="file-label">No program loaded — File › Open…</span>
+          <span class="source-badge" id="source-badge" hidden></span>
         </header>
-        <div class="preview-frame"><canvas id="preview"></canvas></div>
+        <ul class="nav nav-tabs view-tabs" role="tablist">
+          <li class="nav-item"><button class="nav-link active" id="view-preview-tab" data-bs-toggle="tab" data-bs-target="#view-preview" type="button" title="Toolpath preview drawn from the G-code (Alt+1)"><i class="bi bi-bounding-box"></i> Preview</button></li>
+          <li class="nav-item"><button class="nav-link" id="view-editor-tab" data-bs-toggle="tab" data-bs-target="#view-editor" type="button" title="Edit the G-code; the preview follows the edits (Alt+2)"><i class="bi bi-code-slash"></i> G-code</button></li>
+        </ul>
+        <div class="tab-content view-content">
+          <div class="tab-pane show active" id="view-preview">
+            <div class="preview-frame"><canvas id="preview"></canvas></div>
+          </div>
+          <div class="tab-pane" id="view-editor">
+            <div class="editor-bar">
+              <span id="editor-status" class="editor-status">No program</span>
+              <span class="spacer"></span>
+              <button class="btn btn-sm btn-outline-secondary" data-command="regenerate" id="editor-regenerate" title="Discard hand edits and rebuild the G-code from the SVG and the Export settings" hidden><i class="bi bi-arrow-repeat"></i> Regenerate from SVG</button>
+              <button class="btn btn-sm btn-outline-secondary" data-command="export" title="Download the G-code (Ctrl+E)"><i class="bi bi-download"></i> Save</button>
+            </div>
+            <div class="editor-frame" id="editor"></div>
+          </div>
+        </div>
         <p class="summary" id="summary" hidden></p>
         <p class="warnings" id="warnings" hidden></p>
       </section>
@@ -70,16 +97,20 @@
         <ul class="nav nav-tabs" role="tablist">
           <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-export" type="button" title="How the SVG is turned into G-code">Export</button></li>
           <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-machine" type="button" title="Connect to the plotter, move the head and run jobs">Machine</button></li>
+          <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-piezo" type="button" title="Connect to the piezo board and set the drive waveform">Piezo</button></li>
         </ul>
         <div class="tab-content">
           <div class="tab-pane show active" id="tab-export">
             <div class="pane-scroll">{% include "_export_panel.html" %}</div>
             <div class="pane-footer">
-              <button class="btn btn-primary btn-sm w-100" data-command="export" id="export-button" title="Save the design as a G-code file (Ctrl+E)">Export G-code…</button>
+              <button class="btn btn-primary btn-sm w-100" data-command="export" id="export-button" title="Download the G-code program (Ctrl+E)">Save G-code…</button>
             </div>
           </div>
           <div class="tab-pane" id="tab-machine">
             <div class="pane-scroll">{% include "_machine_panel.html" %}</div>
+          </div>
+          <div class="tab-pane" id="tab-piezo">
+            <div class="pane-scroll">{% include "_piezo_panel.html" %}</div>
           </div>
         </div>
       </section>
@@ -108,5 +139,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script>window.MONACO_BASE = "{{ url_for('static', filename='vendor/monaco/vs') }}";</script>
+<script src="{{ url_for('static', filename='vendor/monaco/vs/loader.js') }}"></script>
 <script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
 {% endblock %}

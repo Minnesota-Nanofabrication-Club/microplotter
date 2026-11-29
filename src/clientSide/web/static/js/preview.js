@@ -1,9 +1,13 @@
 /**
- * Toolpath preview: the bed, a millimetre grid, the work-origin axes, the
- * strokes in plot order, travel moves, and the current head position.
+ * Toolpath preview drawn from the G-code program: the bed, a millimetre
+ * grid, the work-origin axes, draw moves in their group's colour, travel
+ * moves dashed, and the current head position.
+ *
+ * While a job runs, moves already sent are drawn solid and the rest faded.
+ * The moves of the line under the editor's cursor are highlighted.
  *
  * Coordinates are machine millimetres with Y up. Scroll to zoom about the
- * pointer, drag to pan, double-click to fit the bed.
+ * pointer, drag to pan, double-click to fit.
  */
 
 const COLORS = {
@@ -16,13 +20,14 @@ const COLORS = {
   xAxis: "#d93025",
   yAxis: "#1e8e3e",
   marker: "#d93025",
+  highlight: "#ff8c00",
   text: "#7a7f87",
 };
 
 /** Colours for groups whose SVG colour is missing, repeated, or too light to see on the bed. */
 const FALLBACK = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7"];
-
 const GRID_STEPS = [0.1, 0.5, 1, 2, 5, 10, 20, 50, 100];
+const PENDING_ALPHA = 0.3;
 
 export class Preview {
   /** @param {HTMLCanvasElement} canvas */
@@ -30,28 +35,30 @@ export class Preview {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d");
     this.bed = [100, 100];
-    this.toolpaths = [];
-    this.hasDesign = false;
+    this.paths = [];
+    this.hasProgram = false;
     this.head = null;
     this.view = null;
     this.gridStep = 10;
     this.groupColors = new Map();
+    this.progress = null;
+    this.highlightLine = null;
     this._bindInput();
     new ResizeObserver(() => this.fit()).observe(canvas);
   }
 
   /**
-   * Show a design returned by GET /api/design.
+   * Show a design returned by the API.
    * @param {object} design
-   * @param {boolean} refit  zoom to the bed afterwards
+   * @param {boolean} refit  zoom to fit afterwards
    */
   setDesign(design, refit = false) {
     const bed = [design.settings.bed_width, design.settings.bed_height];
     const bedChanged = bed[0] !== this.bed[0] || bed[1] !== this.bed[1];
     this.bed = bed;
-    this.hasDesign = Boolean(design.name);
-    this.toolpaths = design.job ? design.job.toolpaths : [];
-    this.groupColors = this._groupColors(this.toolpaths);
+    this.paths = design.program.paths;
+    this.hasProgram = design.program.step_count > 0;
+    this.groupColors = this._groupColors(design.program.groups, design.colors);
     if (refit || bedChanged || !this.view) this.fit();
     else this.draw();
   }
@@ -64,20 +71,34 @@ export class Preview {
     this.draw();
   }
 
-  /** Colour used for a group in the preview (also shown next to it in the group list). */
+  /** Number of program lines sent to the machine, or null when no job runs. */
+  setProgress(steps) {
+    if (steps === this.progress) return;
+    this.progress = steps;
+    this.draw();
+  }
+
+  /** Highlight the moves made by a 1-based program line (null for none). */
+  setHighlight(line) {
+    if (line === this.highlightLine) return;
+    this.highlightLine = line;
+    this.draw();
+  }
+
+  /** Colour used for a group (also shown next to it in the Export tab's group list). */
   colorOf(group) {
     return this.groupColors.get(group);
   }
 
-  /** Zoom so the bed and the design fill the view. */
+  /** Zoom so the bed and the program fill the view. */
   fit() {
     const { width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return;
     let [x0, y0, x1, y1] = [0, 0, this.bed[0], this.bed[1]];
-    for (const tp of this.toolpaths) {
-      for (let i = 0; i < tp.points.length; i += 2) {
-        x0 = Math.min(x0, tp.points[i]); x1 = Math.max(x1, tp.points[i]);
-        y0 = Math.min(y0, tp.points[i + 1]); y1 = Math.max(y1, tp.points[i + 1]);
+    for (const path of this.paths) {
+      for (let i = 0; i < path.points.length; i += 2) {
+        x0 = Math.min(x0, path.points[i]); x1 = Math.max(x1, path.points[i]);
+        y0 = Math.min(y0, path.points[i + 1]); y1 = Math.max(y1, path.points[i + 1]);
       }
     }
     const pad = Math.max(x1 - x0, y1 - y0) * 0.05;
@@ -96,6 +117,7 @@ export class Preview {
     if (!this.view) return;
     const ctx = this.ctx;
     const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const dpr = window.devicePixelRatio || 1;
     this.canvas.width = Math.round(rect.width * dpr);
     this.canvas.height = Math.round(rect.height * dpr);
@@ -119,31 +141,29 @@ export class Preview {
     this._line(X(0), Y(0), X(axis), Y(0), COLORS.xAxis, 2);
     this._line(X(0), Y(0), X(0), Y(axis), COLORS.yAxis, 2);
 
-    if (this.toolpaths.length) {
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = COLORS.travel;
-      ctx.lineWidth = 1;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    for (const path of this.paths) {
+      const travel = path.kind === "travel";
+      ctx.setLineDash(travel ? [4, 4] : []);
+      ctx.lineWidth = travel ? 1 : 2;
+      const color = travel ? COLORS.travel : this.groupColors.get(path.group) ?? FALLBACK[0];
+      this._strokePath(path, X, Y, color);
+    }
+    ctx.setLineDash([]);
+
+    if (this.highlightLine !== null) {
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = COLORS.highlight;
       ctx.beginPath();
-      let [px, py] = [0, 0];
-      for (const tp of this.toolpaths) {
-        ctx.moveTo(X(px), Y(py));
-        ctx.lineTo(X(tp.points[0]), Y(tp.points[1]));
-        [px, py] = [tp.points.at(-2), tp.points.at(-1)];
+      for (const path of this.paths) {
+        for (let i = 1; i < path.lines.length; i++) {
+          if (path.lines[i] !== this.highlightLine) continue;
+          ctx.moveTo(X(path.points[2 * i - 2]), Y(path.points[2 * i - 1]));
+          ctx.lineTo(X(path.points[2 * i]), Y(path.points[2 * i + 1]));
+        }
       }
       ctx.stroke();
-      ctx.setLineDash([]);
-
-      ctx.lineWidth = 2;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      for (const tp of this.toolpaths) {
-        ctx.strokeStyle = this.groupColors.get(tp.group);
-        ctx.beginPath();
-        ctx.moveTo(X(tp.points[0]), Y(tp.points[1]));
-        for (let i = 2; i < tp.points.length; i += 2) ctx.lineTo(X(tp.points[i]), Y(tp.points[i + 1]));
-        if (tp.points.length === 2) ctx.lineTo(X(tp.points[0]) + 0.01, Y(tp.points[1]));
-        ctx.stroke();
-      }
     }
 
     if (this.head) {
@@ -162,13 +182,45 @@ export class Preview {
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
     ctx.fillText(`grid ${this.gridStep} mm  ·  bed ${w} × ${h} mm`, rect.width - 10, rect.height - 8);
-    if (!this.hasDesign) {
+    if (!this.hasProgram) {
       ctx.font = "15px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("Open an SVG design to preview the toolpath", rect.width / 2, rect.height / 2 - 10);
-      ctx.fillText("(File › Open SVG…, Ctrl+O)", rect.width / 2, rect.height / 2 + 12);
+      ctx.fillText("Open an SVG design or a G-code file to preview the toolpath", rect.width / 2, rect.height / 2 - 10);
+      ctx.fillText("(File › Open…, Ctrl+O)", rect.width / 2, rect.height / 2 + 12);
     }
+  }
+
+  /**
+   * Stroke one path. During a job, runs of segments already sent are drawn
+   * solid and the others faded; each run is stroked as one polyline.
+   */
+  _strokePath(path, X, Y, color) {
+    const ctx = this.ctx;
+    const points = path.points;
+    const count = points.length / 2;
+    if (count < 2) return;
+    let runStart = 0;
+    const doneAt = (i) => this.progress === null || path.steps[i] <= this.progress;
+    let runDone = doneAt(1);
+    const flush = (end) => {
+      ctx.globalAlpha = runDone ? 1 : PENDING_ALPHA;
+      ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(X(points[2 * runStart]), Y(points[2 * runStart + 1]));
+      for (let i = runStart + 1; i <= end; i++) ctx.lineTo(X(points[2 * i]), Y(points[2 * i + 1]));
+      ctx.stroke();
+    };
+    for (let i = 2; i < count; i++) {
+      const done = doneAt(i);
+      if (done !== runDone) {
+        flush(i - 1);
+        runStart = i - 1;
+        runDone = done;
+      }
+    }
+    flush(count - 1);
+    ctx.globalAlpha = 1;
   }
 
   /** Grid inside the bed: about 10–25 cells across, every fifth line darker. */
@@ -197,14 +249,15 @@ export class Preview {
     ctx.stroke();
   }
 
-  _groupColors(toolpaths) {
+  /** Map each group to its SVG colour when usable, else to a fallback colour. */
+  _groupColors(groups, svgColors) {
     const colors = new Map();
     const seen = new Set();
-    for (const tp of toolpaths) {
-      if (colors.has(tp.group)) continue;
-      const usable = /^#[0-9a-f]{6}$/i.test(tp.color) && !seen.has(tp.color) && lightness(tp.color) < 0.85;
-      colors.set(tp.group, usable ? tp.color : FALLBACK[colors.size % FALLBACK.length]);
-      seen.add(tp.color);
+    for (const group of groups) {
+      const color = svgColors[group];
+      const usable = /^#[0-9a-f]{6}$/i.test(color ?? "") && !seen.has(color) && lightness(color) < 0.85;
+      colors.set(group, usable ? color : FALLBACK[colors.size % FALLBACK.length]);
+      if (color) seen.add(color);
     }
     return colors;
   }

@@ -1,0 +1,73 @@
+{# Piezo tab: the Pico on the piezo amplifier board. Managed by piezo-panel.js. #}
+<div class="panel-form">
+  <fieldset class="group-box">
+    <legend>Connection</legend>
+    <div class="form-row" title="Serial port of the Pico; /dev/piezo always refers to it, sim is a simulated board">
+      <label class="form-row-label" for="piezo-port">Port</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control font-monospace" id="piezo-port" list="port-list" spellcheck="false">
+        <button class="btn btn-outline-secondary" type="button" id="piezo-ports-refresh" title="Rescan serial ports"><i class="bi bi-arrow-clockwise"></i></button>
+      </div>
+    </div>
+    <div class="form-row form-row-full">
+      <button class="btn btn-primary btn-sm w-100" id="piezo-connect" title="Open or close the connection to the piezo board">Connect</button>
+    </div>
+    <div class="form-row" title="Amplifier output reported by the board">
+      <span class="form-row-label">Output</span>
+      <span><span class="state-badge" id="piezo-state" data-state="disconnected">Disconnected</span></span>
+    </div>
+    <p class="hint" id="piezo-version"></p>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Output</legend>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-outline-secondary" id="piezo-on" data-piezo title="Switch the amplifier output on until Off is pressed">On</button>
+      <button class="btn btn-sm btn-outline-secondary" id="piezo-off" data-piezo title="Switch the amplifier output off">Off</button>
+    </div>
+    <div class="form-row" title="Length of a single test pulse">
+      <label class="form-row-label" for="piezo-pulse-ms">Pulse</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="piezo-pulse-ms" min="1" max="10000" step="1" data-decimals="0">
+        <span class="input-group-text">ms</span>
+        <button class="btn btn-outline-secondary" id="piezo-pulse" data-piezo title="Switch the output on for the pulse length, then off">Pulse</button>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Waveform</legend>
+    <div class="form-row" title="Frequency of the sine drive (AD9833), 1 Hz to 12.5 MHz">
+      <label class="form-row-label" for="piezo-frequency">Frequency</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="piezo-frequency" min="1" max="12500000" step="100" data-decimals="0">
+        <span class="input-group-text">Hz</span>
+      </div>
+    </div>
+    <div class="form-row" title="Drive amplitude in percent of the DAC range (MCP4921)">
+      <label class="form-row-label" for="piezo-amplitude">Amplitude</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="piezo-amplitude" min="0" max="100" step="1" data-decimals="1">
+        <span class="input-group-text">%</span>
+      </div>
+    </div>
+    <div class="form-row form-row-check" title="Let the trigger input (wired to the GRBL dispenser output) switch the amplifier, so the G-code's on/off commands control the piezo during a job">
+      <label class="form-check">
+        <input class="form-check-input" type="checkbox" id="piezo-trigger" data-piezo>
+        <span class="form-check-label">Follow the GRBL trigger during jobs</span>
+      </label>
+    </div>
+    <div class="form-row form-row-full">
+      <button class="btn btn-sm btn-outline-secondary w-100" id="piezo-apply" data-piezo title="Send the frequency and amplitude to the board">Apply waveform</button>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Console</legend>
+    <form id="piezo-console" class="input-group input-group-sm" autocomplete="off">
+      <input class="form-control font-monospace" id="piezo-console-input" data-piezo placeholder="Command, e.g. STATUS"
+             title="Send a raw command to the Pico (PING, STATUS, ON, OFF, PULSE ms, FREQ Hz, AMP %, TRIGGER 1|0)" spellcheck="false">
+      <button class="btn btn-outline-secondary" data-piezo>Send</button>
+    </form>
+  </fieldset>
+</div>

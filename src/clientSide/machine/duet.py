@@ -160,9 +160,17 @@ class DuetController(Controller):
         """Reset the board after an emergency stop or fault (``M999``); the board restarts."""
         self.command("M999")
 
-    def jog(self, dx: float, dy: float, feed: float) -> None:
+    def jog(self, dx: float, dy: float, dz: float, feed: float) -> None:
         """Relative move (``G91``/``G1``/``G90``)."""
-        self.command(f"G91\nG1 X{dx:.4f} Y{dy:.4f} F{feed:.0f}\nG90")
+        words = " ".join(f"{axis}{value:.4f}" for axis, value in zip("XYZ", (dx, dy, dz)) if value)
+        if words:
+            self.command(f"G91\nG1 {words} F{feed:.0f}\nG90")
+
+    def move_to(self, x: float | None, y: float | None, z: float | None, feed: float) -> None:
+        """Absolute move (``G90``/``G1``)."""
+        words = " ".join(f"{axis}{value:.4f}" for axis, value in zip("XYZ", (x, y, z)) if value is not None)
+        if words:
+            self.command(f"G90\nG1 {words} F{feed:.0f}")
 
     def run_job(self, lines, *, progress=None, stop: threading.Event | None = None) -> None:
         """Upload the program, start it with ``M32``, and follow its progress until it finishes."""

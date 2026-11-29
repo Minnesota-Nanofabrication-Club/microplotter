@@ -1,5 +1,5 @@
 # udev rules installed as /etc/udev/rules.d/99-microplotter.rules. They create /dev/grbl
-# for the GRBL board, whichever ttyUSB or ttyACM number it receives. The IDs of a board
+# for the GRBL board and /dev/piezo for the Pico, whichever ttyUSB or ttyACM number they receive. The IDs of a board
 # that is not listed can be read with:
 #   udevadm info -a -n /dev/ttyUSB0 | grep -m2 -E 'idVendor|idProduct'
 # Arduino Uno / Mega (genuine, ATmega16U2 USB)
@@ -9,3 +9,5 @@ SUBSYSTEM=="tty", ATTRS{idVendor}=="2a03", SYMLINK+="grbl"
 SUBSYSTEM=="tty", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", SYMLINK+="grbl"
 # FTDI FT232R
 SUBSYSTEM=="tty", ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", SYMLINK+="grbl"
+# Raspberry Pi Pico running MicroPython (piezo board)
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", SYMLINK+="piezo"

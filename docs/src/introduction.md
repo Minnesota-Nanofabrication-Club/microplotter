@@ -5,9 +5,11 @@ piezo-actuated micropipette. Its software converts SVG designs to G-code,
 controls the motion board, and shows a live camera image for alignment.
 
 The software runs on a Raspberry Pi 4 attached to the machine and is used
-through a web browser. The Pi serves the interface at `http://microplotter.local`
-and, on its Ethernet port, at `http://10.42.0.1`. A Qt desktop application with
-the same functions is also included.
+through a web browser. Its central object is a G-code program, opened from a
+file or generated from an SVG design, which can be previewed, edited and run.
+The Pi serves the interface at `http://microplotter.local` and, on its
+Ethernet port, at `http://10.42.0.1`. A Qt desktop application with SVG export
+and GRBL control is also included.
 
 ## Components
 
@@ -17,14 +19,17 @@ the same functions is also included.
                         ├─ SVG → G-code         clientSide.gcode
                         ├─ machine control      clientSide.machine ── USB serial ──► Arduino + GRBL 1.1
                         │                                           └ Ethernet ──────► Duet 3 (planned)
+                        ├─ piezo control        clientSide.piezo ──── USB serial ──► Pico on the piezo board
                         └─ camera stream        clientSide.camera ─── CSI / USB ────► camera
 ```
 
 | Package | Contents |
 | --- | --- |
-| `clientSide.gcode` | SVG parsing, placement, path ordering, G-code generation, the GRBL serial protocol, and the `microplotter-gcode` command-line tool |
+| `clientSide.gcode` | SVG parsing, placement, path ordering, G-code generation, reading G-code back for the preview, the GRBL serial protocol, and the `microplotter-gcode` command-line tool |
 | `clientSide.machine` | The `Controller` interface, the GRBL and Duet controllers, a GRBL simulator, the worker thread shared by web clients, and optional GPIO |
+| `clientSide.piezo` | The piezo board's Pico: serial protocol, simulator and shared service |
 | `clientSide.camera` | Camera discovery and Motion-JPEG capture through `rpicam-vid` or `ffmpeg` |
+| `clientSide.client` | Python client for the web API, for scripts |
 | `clientSide.web` | The Flask application: page templates, static files and the JSON API |
 | `clientSide.ui` | The Qt desktop application (optional `desktop` extra) |
 
@@ -34,6 +39,7 @@ the same functions is also included.
 - [Raspberry Pi](./raspberry-pi.md), [Networking](./networking.md) and
   [Configuration](./configuration.md) cover installing and configuring the Pi.
 - [SVG to G-code](./gcode-export.md), [Motion controllers](./controllers.md),
-  [Camera](./camera.md) and [Web API](./web-api.md) are the technical reference.
+  [Piezo board](./piezo.md), [Camera](./camera.md) and [Web API](./web-api.md)
+  are the technical reference.
 - [Development and deployment](./development.md) covers the repository, the
   `make` targets and the release process.

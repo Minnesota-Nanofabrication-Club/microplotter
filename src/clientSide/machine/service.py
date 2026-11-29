@@ -21,7 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
-from clientSide.machine.base import Controller, JobCancelled, MachineError, MachineState
+from clientSide.machine.base import Controller, JobCancelled, MachineError, MachineState, normalise_axes
 
 log = logging.getLogger(__name__)
 
@@ -158,9 +158,19 @@ class MachineService:
         else:
             raise ValueError(f"unknown action {name!r}")
 
-    def jog(self, dx: float, dy: float, feed: float) -> None:
-        """Move relative to the current position by (dx, dy) mm at ``feed`` mm/min."""
-        self._submit(lambda: self._require().jog(dx, dy, feed))
+    def jog(self, dx: float, dy: float, dz: float, feed: float) -> None:
+        """Move relative to the current position by (dx, dy, dz) mm at ``feed`` mm/min."""
+        self._submit(lambda: self._require().jog(dx, dy, dz, feed))
+
+    def move_to(self, x: float | None, y: float | None, z: float | None, feed: float) -> None:
+        """Move to a work position; None leaves an axis unchanged."""
+        target = " ".join(f"{a}{v:g}" for a, v in zip("XYZ", (x, y, z)) if v is not None)
+        self._submit(lambda: (self.message(f"Moving to {target}"), self._require().move_to(x, y, z, feed)))
+
+    def set_zero(self, axes: str) -> None:
+        """Make the current position zero on ``axes`` (letters from XYZ)."""
+        axes = normalise_axes(axes)
+        self._submit(lambda: (self.message(f"Setting work zero on {axes}"), self._require().set_zero(axes)))
 
     def stop(self) -> None:
         """Stop the running job (decelerate, then reset), or reset the board when no job runs."""

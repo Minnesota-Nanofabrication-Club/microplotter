@@ -17,6 +17,7 @@ export class MachinePanel {
     this.busy = false;
     this.jobRunning = false;
     this.connecting = false;
+    this.position = null;
     this.$ = (id) => document.getElementById(id);
     this._restorePreferences();
     this._bind();
@@ -50,8 +51,10 @@ export class MachinePanel {
       badge.textContent = status.state === "disconnected" ? "Disconnected" : status.detail || status.state;
     }
     const position = status.wpos || status.mpos;
-    this.$("dro-x").textContent = position ? position[0].toFixed(3) : "—";
-    this.$("dro-y").textContent = position ? position[1].toFixed(3) : "—";
+    for (const [i, axis] of ["x", "y", "z"].entries()) {
+      this.$(`dro-${axis}`).textContent = position && position.length > i ? position[i].toFixed(3) : "—";
+    }
+    this.position = position;
 
     const job = machine.job;
     const percent = job && job.total ? Math.round((100 * job.done) / job.total) : 0;
@@ -61,15 +64,16 @@ export class MachinePanel {
     return position;
   }
 
-  /** Jog one step in direction (dx, dy), each −1, 0 or 1; used by the pad and keyboard shortcuts. */
-  jog(dx, dy) {
+  /** Jog one step in direction (dx, dy, dz), each −1, 0 or 1; used by the pads and the keyboard. */
+  jog(dx, dy, dz = 0) {
     if (!this.idle) {
       showStatus(this.connected ? "Machine is busy" : "Connect to the machine first");
       return;
     }
     const step = Number(this.$("jog-step").value);
+    const stepZ = Number(this.$("jog-step-z").value);
     const feed = Number(this.$("jog-feed").value);
-    attempt("POST", "/api/jog", { dx: dx * step, dy: dy * step, feed });
+    attempt("POST", "/api/jog", { dx: dx * step, dy: dy * step, dz: dz * stepZ, feed });
   }
 
   /** Cancel a jog that is still moving. */
@@ -91,8 +95,10 @@ export class MachinePanel {
     this.$("baud").value = recall("baud", "115200");
     this.$("duet-host").value = recall("duetHost", "");
     const step = this.$("jog-step");
+    const stepZ = this.$("jog-step-z");
     const feed = this.$("jog-feed");
     step.value = formatNumber(step, recall("jogStep", 1));
+    stepZ.value = formatNumber(stepZ, recall("jogStepZ", 0.1));
     feed.value = formatNumber(feed, recall("jogFeed", 500));
     this._showBoardFields();
     this._markPreset();
@@ -111,10 +117,20 @@ export class MachinePanel {
       button.addEventListener("click", () => attempt("POST", `/api/action/${button.dataset.action}`));
     }
 
-    for (const button of document.querySelectorAll(".jog-pad [data-jog]")) {
-      const [dx, dy] = button.dataset.jog.split(",").map(Number);
-      button.addEventListener("click", () => this.jog(dx, dy));
+    for (const button of document.querySelectorAll("#tab-machine [data-jog]")) {
+      const [dx, dy, dz] = button.dataset.jog.split(",").map(Number);
+      button.addEventListener("click", () => this.jog(dx, dy, dz));
     }
+    for (const button of document.querySelectorAll("#tab-machine [data-zero]")) {
+      button.addEventListener("click", () => attempt("POST", "/api/zero", { axes: button.dataset.zero }));
+    }
+    this.$("move-go").addEventListener("click", () => this._moveTo());
+    this.$("move-here").addEventListener("click", () => {
+      for (const [i, axis] of ["x", "y", "z"].entries()) {
+        this.$(`move-${axis}`).value = this.position && this.position.length > i ? this.position[i].toFixed(3) : "";
+      }
+    });
+    this.$("jog-step-z").addEventListener("change", () => remember("jogStepZ", Number(this.$("jog-step-z").value)));
     this.$("jog-stop").addEventListener("click", () => this.jogCancel());
     for (const button of this.$("step-presets").querySelectorAll("[data-step]")) {
       button.addEventListener("click", () => {
@@ -155,14 +171,29 @@ export class MachinePanel {
     this.connecting = Boolean(await attempt("POST", "/api/connect", body));
   }
 
-  async _runJob() {
-    const design = this.currentDesign();
-    if (!design || !design.job || !design.job.toolpaths.length) {
-      showStatus("Open an SVG design first");
+  async _moveTo() {
+    const target = {};
+    for (const axis of ["x", "y", "z"]) {
+      const value = this.$(`move-${axis}`).value.trim();
+      if (value !== "") target[axis] = Number(value);
+    }
+    if (!Object.keys(target).length) {
+      showStatus("Enter at least one of X, Y, Z");
       return;
     }
-    let text = `Plot ${design.name}?\n\n${design.job.summary}`;
-    if (design.job.warnings.length) text += `\n\nWarnings:\n• ${design.job.warnings.join("\n• ")}`;
+    await attempt("POST", "/api/move", { ...target, feed: Number(this.$("jog-feed").value) });
+  }
+
+  async _runJob() {
+    const design = this.currentDesign();
+    if (!design || !design.program.step_count) {
+      showStatus("Open an SVG design or a G-code file first");
+      return;
+    }
+    const program = design.program;
+    let text = `Run ${design.name}${design.edited ? " (edited)" : ""}?\n\n${program.summary}`;
+    const warnings = [...design.svg_warnings, ...program.warnings.map((w) => `line ${w.line}: ${w.message}`)];
+    if (warnings.length) text += `\n\nWarnings:\n• ${warnings.slice(0, 8).join("\n• ")}${warnings.length > 8 ? `\n… and ${warnings.length - 8} more` : ""}`;
     text += "\n\nThe job starts from the current work zero (X0 Y0).";
     if (await confirmDialog("Run job", text)) await attempt("POST", "/api/job");
   }
@@ -197,7 +228,7 @@ export class MachinePanel {
   _updateEnabled() {
     for (const element of document.querySelectorAll('#tab-machine [data-enable="idle"]')) element.disabled = !this.idle;
     for (const element of document.querySelectorAll('#tab-machine [data-enable="connected"]')) element.disabled = !this.connected;
-    for (const button of document.querySelectorAll(".jog-pad [data-jog]")) button.disabled = !this.idle;
+    for (const button of document.querySelectorAll("#tab-machine [data-jog]")) button.disabled = !this.idle;
     this.$("jog-stop").disabled = !this.connected || this.jobRunning;
     this.$("connect").disabled = this.busy && !this.connected;
     for (const id of ["board", "port", "baud", "duet-host", "duet-password", "ports-refresh"]) {

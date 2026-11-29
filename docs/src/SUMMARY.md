@@ -16,6 +16,7 @@
 
 - [SVG to G-code](./gcode-export.md)
 - [Motion controllers](./controllers.md)
+- [Piezo board](./piezo.md)
 - [Camera](./camera.md)
 - [Web API](./web-api.md)
 

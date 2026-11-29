@@ -7,25 +7,34 @@
 | `src/clientSide/gcode/` | SVG parsing, G-code generation, GRBL protocol, `microplotter-gcode` |
 | `src/clientSide/machine/` | Controller interface, GRBL and Duet controllers, simulator, worker service, GPIO |
 | `src/clientSide/camera.py` | Camera discovery and capture |
+| `src/clientSide/piezo.py` | Piezo board protocol client, simulator and service |
+| `src/clientSide/client.py` | Python client for the web API |
 | `src/clientSide/web/` | Flask application: `api.py` (endpoints), `design.py` (design state), `settings_form.py` (Export tab fields), `templates/`, `static/` |
 | `src/clientSide/ui/`, `app.py`, `workers.py` | Qt desktop application |
 | `tests/` | Test suite |
+| `firmware/pico-piezo/` | MicroPython firmware for the piezo board's Pico |
 | `profiles/` | Machine profiles |
 | `examples/` | Sample designs |
 | `deploy/` | Pi setup script, systemd unit, udev rule, deployment hook and scripts |
 | `docs/` | This documentation (mdBook) |
 | `scripts/githooks/` | Git hooks |
+| `scripts/vendor-monaco.sh` | Copies the Monaco editor core into `static/vendor/monaco` |
+| `scripts/pi-address.sh` | Chooses the Pi's address for the `make` targets |
 
 The web interface has no build step. Bootstrap 5 and Bootstrap Icons are
-served from the `bootstrap-flask` package; the page's own code is plain
-JavaScript modules in `src/clientSide/web/static/js/`:
+served from the `bootstrap-flask` package, and the core of the Monaco editor
+0.52.2 is kept in `static/vendor/monaco` (copied by `scripts/vendor-monaco.sh`;
+later releases load every language service at start-up). The page's own code
+is plain JavaScript modules in `src/clientSide/web/static/js/`:
 
 | Module | Responsibility |
 | --- | --- |
 | `main.js` | Menus, keyboard shortcuts, file opening, state polling |
 | `preview.js` | Toolpath preview canvas |
+| `gcode-editor.js` | G-code tab: Monaco editor and G-code syntax |
 | `export-panel.js` | Export tab |
 | `machine-panel.js` | Machine tab |
+| `piezo-panel.js` | Piezo tab |
 | `camera-dock.js` | Camera dock |
 | `layout.js` | Splitters and dock visibility |
 | `ui.js` | API requests, status bar and log, dialogs, stored preferences |
@@ -33,8 +42,12 @@ JavaScript modules in `src/clientSide/web/static/js/`:
 ## Make targets
 
 `make help` lists the targets. Targets that use the Pi connect over SSH as
-`$(PI_USER)@$(PI)`, by default `plotter@microplotter.local`; another address
-is given with `PI=`, for example `make deploy PI=10.42.0.1`.
+`$(PI_USER)@$(PI)` (user `plotter`). Unless `PI` is given, the address is the
+first of `microplotter.local` (Ethernet, local Wi-Fi) and `PI_FALLBACK`
+(default `10.133.217.21`, the Pi's address on the campus network) that accepts
+SSH connections, as chosen by `scripts/pi-address.sh`. The check runs once per
+`make` invocation and only for targets that use the Pi; `make deploy
+PI=10.42.0.1` skips it.
 
 | Target | Action |
 | --- | --- |
@@ -94,8 +107,9 @@ to *GitHub Actions* (Settings › Pages).
 
 ## Desktop application
 
-The Qt application in `src/clientSide/ui/` provides the same functions for a
-computer connected directly to the GRBL board:
+The Qt application in `src/clientSide/ui/` provides SVG export and GRBL
+control for a computer connected directly to the GRBL board; G-code editing,
+Z positioning and the piezo board are available only in the web interface.
 
 ```sh
 uv run --extra desktop microplotter

@@ -1,14 +1,18 @@
 # Development and deployment commands. Run `make help` for the list.
 #
-# Targets that talk to the Raspberry Pi use SSH as $(PI_USER)@$(PI).
-# PI defaults to microplotter.local, which resolves over the Ethernet link;
-# use another address with e.g. `make deploy PI=10.0.0.5`.
+# Targets that talk to the Raspberry Pi use SSH as $(PI_USER)@$(PI). Unless PI
+# is given (`make deploy PI=10.0.0.5`), the first of microplotter.local
+# (Ethernet, local Wi-Fi) and PI_FALLBACK (the Pi's campus-network address)
+# that accepts SSH is used; the check runs once, only for targets that need it.
 
-PI      ?= microplotter.local
-PI_USER ?= plotter
-PORT    ?= 8000
-REMOTE  := $(PI_USER)@$(PI)
-SSH     := /usr/bin/ssh
+PI_USER     ?= plotter
+PI_FALLBACK ?= 10.133.217.21
+PORT        ?= 8000
+SSH         := /usr/bin/ssh
+ifeq ($(origin PI),undefined)
+PI = $(eval PI := $(shell scripts/pi-address.sh microplotter.local $(PI_FALLBACK)))$(PI)
+endif
+REMOTE = $(PI_USER)@$(PI)
 
 .DEFAULT_GOAL := help
 .PHONY: help dev test docs hooks pi-remote pi-setup deploy sync rollback status logs ssh open
@@ -29,6 +33,7 @@ hooks: ## Use the repository's git hooks (runs the tests before every push to th
 	@git config core.hooksPath scripts/githooks
 
 pi-remote: hooks ## Point the git remote "pi" at the Pi
+	@echo "Pi: $(REMOTE)"
 	@git remote get-url pi >/dev/null 2>&1 \
 	  && git remote set-url pi $(REMOTE):microplotter.git \
 	  || git remote add pi $(REMOTE):microplotter.git

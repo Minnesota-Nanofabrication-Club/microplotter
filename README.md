@@ -1,7 +1,8 @@
 # microplotter
 
-Control software for the nanofabClub microplotter: SVG to G-code conversion,
-GRBL and Duet machine control, and a live camera for alignment. It runs on a
+Control software for the nanofabClub microplotter: G-code preview and editing,
+SVG to G-code conversion, GRBL and Duet machine control, piezo drive control,
+and a live camera for alignment. It runs on a
 Raspberry Pi 4 at the machine and is used through a web browser at
 `http://microplotter.local` or, over the Pi's Ethernet port, `http://10.42.0.1`.
 
@@ -27,9 +28,12 @@ Documentation: <https://minnesota-nanofabrication-club.github.io/microplotter/>
 | --- | --- |
 | `src/clientSide/gcode/` | SVG parsing, G-code generation, GRBL protocol, command-line tool |
 | `src/clientSide/machine/` | Motion controller interface, GRBL and Duet controllers, simulator |
+| `src/clientSide/piezo.py` | Piezo board (Pico) control |
+| `src/clientSide/client.py` | Python client for the web API |
 | `src/clientSide/camera.py` | Camera capture |
 | `src/clientSide/web/` | Flask web application |
 | `src/clientSide/ui/` | Qt desktop application |
+| `firmware/pico-piezo/` | Pico firmware for the piezo board |
 | `deploy/` | Raspberry Pi setup and deployment |
 | `profiles/` | Machine profiles |
 | `docs/` | Documentation (mdBook) |

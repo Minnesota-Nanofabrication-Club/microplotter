@@ -1,33 +1,7 @@
 """HTTP endpoints: the page itself (``pages``) and the JSON API under ``/api`` (``api``).
 
-Errors are returned as ``{"error": "message"}`` with a 4xx status.
-
-=======  ===========================  ==============================================
-Method   Path                         Purpose
-=======  ===========================  ==============================================
-GET      /api/health                  liveness and version (used by the deploy script)
-GET      /api/state?log=<id>          machine state, camera state, design revision,
-                                      and log entries newer than ``id``
-GET      /api/design                  design, settings, job summary and toolpaths
-POST     /api/design?name=<file>      upload an SVG (request body) as the new design
-PUT      /api/settings                change plot settings (JSON object of fields)
-GET      /api/design.gcode            download the job's G-code
-GET      /api/profiles                names of the machine profiles
-POST     /api/profiles/<name>         load a profile into the settings
-GET      /api/ports                   serial ports, plus ``sim`` (the simulator)
-POST     /api/connect                 ``{"kind": "grbl", "port", "baud"}`` or
-                                      ``{"kind": "duet", "host", "password"}``
-POST     /api/disconnect
-POST     /api/command                 ``{"line": "..."}``: one G-code line or ``$`` command
-POST     /api/jog                     ``{"dx", "dy", "feed"}``: relative move in mm, mm/min
-POST     /api/action/<name>           home, unlock, zero, origin, pause, resume,
-                                      stop, reset, jog_cancel
-POST     /api/job                     send the current job to the machine
-GET      /api/camera/sources          cameras attached to the Pi
-PUT      /api/camera                  ``{"source": id}``: switch camera
-GET      /api/camera/stream.mjpg      live Motion-JPEG stream
-GET      /api/camera/snapshot.jpg     the current frame
-=======  ===========================  ==============================================
+Errors are returned as ``{"error": "message"}`` with a 4xx or 5xx status.
+The endpoints are listed in ``docs/src/web-api.md``.
 """
 
 from __future__ import annotations
@@ -40,9 +14,12 @@ from clientSide.camera import list_sources
 from clientSide.gcode import PlotSettings
 from clientSide.gcode.grbl import list_ports
 from clientSide.machine import MachineError
+from clientSide.piezo import PiezoError
 
 pages = Blueprint("pages", __name__)
 api = Blueprint("api", __name__)
+
+DEFAULT_FEED = 500.0
 
 
 def shared(name: str):
@@ -55,13 +32,35 @@ def error(message: str, status: int = 400) -> tuple[Response, int]:
     return jsonify(error=message), status
 
 
-def machine_call(fn, *args, **kwargs):
-    """Call a :class:`MachineService` method, turning its errors into 409 responses."""
+def body() -> dict:
+    """The request's JSON object, or an empty dict."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def number(data: dict, key: str, default: float | None = None) -> float | None:
+    """A numeric field of a request body; raises ``ValueError`` naming the field if it is not a number."""
+    value = data.get(key, default)
+    if value is None or value == "":
+        return default
     try:
-        fn(*args, **kwargs)
-    except (MachineError, ValueError) as exc:
+        return float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{key} must be a number") from None
+
+
+def call(fn, *args, **kwargs):
+    """Call a machine or piezo operation, turning its errors into 409 responses."""
+    try:
+        result = fn(*args, **kwargs)
+    except (MachineError, PiezoError, ValueError) as exc:
         return error(str(exc), 409)
-    return jsonify(ok=True)
+    return jsonify(result if isinstance(result, dict) else {"ok": True})
+
+
+def design_response():
+    """The design as JSON."""
+    return jsonify(shared("design").to_dict())
 
 
 @api.errorhandler(413)
@@ -84,26 +83,26 @@ def health():
 
 @api.get("/state")
 def state():
-    """Everything the page polls for: machine, camera, design revision and new log entries."""
+    """Everything the page polls for: machine, piezo, camera, design revision and new log entries."""
     machine = shared("service")
-    last = request.args.get("log", default=0, type=int)
     return jsonify(
         machine=machine.snapshot(),
+        piezo=shared("piezo").snapshot(),
         camera=shared("camera").info(),
         design_revision=shared("design").revision,
-        log=machine.log_since(last),
+        log=machine.log_since(request.args.get("log", default=0, type=int)),
     )
 
 
 @api.get("/design")
 def get_design():
-    """The design, settings and job."""
-    return jsonify(shared("design").to_dict())
+    """The design: source, settings, SVG groups and the parsed program."""
+    return design_response()
 
 
 @api.post("/design")
-def upload_design():
-    """Replace the design with the SVG in the request body."""
+def open_file():
+    """Open an SVG (converted to G-code) or a G-code file from the request body."""
     name = Path(request.args.get("name", "design.svg")).name
     try:
         text = request.get_data().decode("utf-8-sig")
@@ -111,32 +110,56 @@ def upload_design():
     except (UnicodeDecodeError, ValueError) as exc:
         return error(f"Cannot open {name}: {exc}")
     shared("service").message(f"Opened {name}")
-    return jsonify(shared("design").to_dict())
+    return design_response()
+
+
+@api.get("/program")
+def get_program():
+    """The program text."""
+    return Response(shared("design").program, mimetype="text/plain")
+
+
+@api.put("/program")
+def put_program():
+    """Replace the program text with the request body."""
+    try:
+        shared("design").set_program(request.get_data().decode("utf-8"))
+    except UnicodeDecodeError:
+        return error("the program must be UTF-8 text")
+    return design_response()
+
+
+@api.post("/program/regenerate")
+def regenerate_program():
+    """Rebuild the program from the SVG, discarding hand edits."""
+    try:
+        shared("design").regenerate()
+    except ValueError as exc:
+        return error(str(exc), 409)
+    shared("service").message("Regenerated the G-code from the SVG")
+    return design_response()
+
+
+@api.get("/program.gcode")
+def download_program():
+    """The program as a file download."""
+    design = shared("design")
+    if not design.program.strip():
+        return error("No program loaded", 404)
+    filename = Path(design.name or "program").with_suffix(".gcode").name
+    shared("service").message(f"Saved {filename}")
+    return Response(design.program, mimetype="text/plain",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
 
 @api.put("/settings")
 def put_settings():
-    """Change plot settings; the body is a JSON object of :class:`PlotSettings` fields."""
-    changes = request.get_json(silent=True)
-    if not isinstance(changes, dict):
-        return error("expected a JSON object of settings")
+    """Change plot settings; an SVG design is regenerated."""
     try:
-        shared("design").update_settings(changes)
+        shared("design").update_settings(body())
     except (ValueError, TypeError) as exc:
         return error(str(exc))
-    return jsonify(shared("design").to_dict())
-
-
-@api.get("/design.gcode")
-def download_gcode():
-    """The current job as a G-code file download."""
-    design = shared("design")
-    if design.job is None or not design.job.toolpaths:
-        return error("Open an SVG design first", 404)
-    filename = Path(design.name or "design").with_suffix(".gcode").name
-    shared("service").message(f"Exported {filename}: {design.job.summary()}")
-    return Response(design.job.text(), mimetype="text/plain",
-                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+    return design_response()
 
 
 @api.get("/profiles")
@@ -157,15 +180,16 @@ def load_profile(name: str):
     except (OSError, ValueError) as exc:
         return error(str(exc))
     shared("service").message(f"Loaded profile {name}")
-    return jsonify(shared("design").to_dict())
+    return design_response()
 
 
 @api.get("/ports")
 def ports():
-    """Serial ports on the Pi, with the udev alias and the simulator."""
+    """Serial ports on the Pi, with the udev aliases and the simulators."""
     found = [{"device": device, "description": description} for device, description in list_ports()]
-    if Path("/dev/grbl").exists():
-        found.insert(0, {"device": "/dev/grbl", "description": "GRBL board"})
+    for alias, description in (("/dev/piezo", "Piezo board (Pico)"), ("/dev/grbl", "GRBL board")):
+        if Path(alias).exists():
+            found.insert(0, {"device": alias, "description": description})
     found.append({"device": "sim", "description": "Simulator"})
     return jsonify(found)
 
@@ -173,65 +197,165 @@ def ports():
 @api.post("/connect")
 def connect():
     """Connect to a GRBL or Duet board."""
-    params = request.get_json(silent=True) or {}
-    kind = params.get("kind", "grbl")
+    data = body()
+    kind = data.get("kind", "grbl")
     if kind == "grbl":
-        if not params.get("port"):
+        if not data.get("port"):
             return error("Choose a serial port first")
         try:
-            baud = int(params.get("baud", 115200))
+            baud = int(data.get("baud", 115200))
         except (TypeError, ValueError):
             return error("Baud rate must be a number")
-        return machine_call(shared("service").connect, "grbl", port=str(params["port"]), baud=baud)
+        return call(shared("service").connect, "grbl", port=str(data["port"]), baud=baud)
     if kind == "duet":
-        if not params.get("host"):
+        if not data.get("host"):
             return error("Enter the Duet's address first")
-        return machine_call(shared("service").connect, "duet", host=str(params["host"]),
-                            password=str(params.get("password", "")))
+        return call(shared("service").connect, "duet", host=str(data["host"]), password=str(data.get("password", "")))
     return error(f"Unknown board type {kind!r}")
 
 
 @api.post("/disconnect")
 def disconnect():
     """Close the machine connection."""
-    return machine_call(shared("service").disconnect)
+    return call(shared("service").disconnect)
 
 
 @api.post("/command")
 def command():
     """Send one G-code line or ``$`` command."""
-    line = str((request.get_json(silent=True) or {}).get("line", "")).strip()
+    line = str(body().get("line", "")).strip()
     if not line:
         return error("Empty command")
-    return machine_call(shared("service").command, line)
+    return call(shared("service").command, line)
 
 
 @api.post("/jog")
 def jog():
-    """Relative move of the head."""
-    body = request.get_json(silent=True) or {}
+    """Relative move: ``{"dx", "dy", "dz", "feed"}`` in mm and mm/min; omitted axes do not move."""
+    data = body()
     try:
-        dx, dy, feed = float(body.get("dx", 0)), float(body.get("dy", 0)), float(body.get("feed", 500))
-    except (TypeError, ValueError):
-        return error("dx, dy and feed must be numbers")
+        dx, dy, dz = (number(data, key, 0.0) for key in ("dx", "dy", "dz"))
+        feed = number(data, "feed", DEFAULT_FEED)
+    except ValueError as exc:
+        return error(str(exc))
     if feed <= 0:
-        return error("Feed must be positive")
-    return machine_call(shared("service").jog, dx, dy, feed)
+        return error("feed must be positive")
+    return call(shared("service").jog, dx, dy, dz, feed)
+
+
+@api.post("/move")
+def move():
+    """Absolute move in work coordinates: ``{"x", "y", "z", "feed"}``; omitted axes do not move."""
+    data = body()
+    try:
+        x, y, z = (number(data, key) for key in ("x", "y", "z"))
+        feed = number(data, "feed", DEFAULT_FEED)
+    except ValueError as exc:
+        return error(str(exc))
+    if x is None and y is None and z is None:
+        return error("give at least one of x, y, z")
+    if feed <= 0:
+        return error("feed must be positive")
+    return call(shared("service").move_to, x, y, z, feed)
+
+
+@api.post("/zero")
+def zero():
+    """Make the current position work zero: ``{"axes": "xyz"}`` (default ``"xy"``)."""
+    return call(shared("service").set_zero, str(body().get("axes", "xy")))
 
 
 @api.post("/action/<name>")
 def action(name: str):
     """A named machine action (see :meth:`MachineService.action`)."""
-    return machine_call(shared("service").action, name)
+    return call(shared("service").action, name)
 
 
 @api.post("/job")
 def run_job():
-    """Send the current job to the machine."""
+    """Send the program to the machine."""
     design = shared("design")
-    if design.job is None or not design.job.toolpaths:
-        return error("Open an SVG design first", 409)
-    return machine_call(shared("service").run_job, list(design.job.gcode), design.name or "design")
+    if not design.has_program:
+        return error("Open an SVG or G-code file first", 409)
+    return call(shared("service").run_job, design.lines(), design.name or "program")
+
+
+@api.get("/piezo")
+def piezo_state():
+    """Piezo board connection and state."""
+    return jsonify(shared("piezo").snapshot())
+
+
+@api.post("/piezo/connect")
+def piezo_connect():
+    """Connect to the piezo board: ``{"port"}`` (``/dev/piezo``, or ``sim``)."""
+    port = str(body().get("port", "")).strip()
+    if not port:
+        return error("Choose the piezo board's port first")
+
+    def connect_and_report():
+        """Connect, then return the board state."""
+        shared("piezo").connect(port)
+        return shared("piezo").snapshot()
+
+    return call(connect_and_report)
+
+
+@api.post("/piezo/disconnect")
+def piezo_disconnect():
+    """Switch the output off and disconnect the piezo board."""
+    return call(shared("piezo").disconnect)
+
+
+@api.post("/piezo/on")
+def piezo_on():
+    """Switch the piezo output on."""
+    return call(shared("piezo").on)
+
+
+@api.post("/piezo/off")
+def piezo_off():
+    """Switch the piezo output off."""
+    return call(shared("piezo").off)
+
+
+@api.post("/piezo/pulse")
+def piezo_pulse():
+    """Switch the output on for ``{"ms"}`` milliseconds."""
+    try:
+        ms = number(body(), "ms")
+    except ValueError as exc:
+        return error(str(exc))
+    if ms is None:
+        return error("give the pulse length in ms")
+    return call(shared("piezo").pulse, ms)
+
+
+@api.put("/piezo")
+def piezo_configure():
+    """Set any of ``{"frequency", "amplitude", "trigger"}`` (Hz, %, boolean)."""
+    data = body()
+    try:
+        frequency, amplitude = number(data, "frequency"), number(data, "amplitude")
+    except ValueError as exc:
+        return error(str(exc))
+    trigger = data.get("trigger")
+
+    def configure_and_report():
+        """Apply the settings, then return the board state."""
+        shared("piezo").configure(frequency, amplitude, None if trigger is None else bool(trigger))
+        return shared("piezo").snapshot()
+
+    return call(configure_and_report)
+
+
+@api.post("/piezo/command")
+def piezo_command():
+    """Send a raw command line to the piezo board: ``{"line"}``; returns ``{"reply"}``."""
+    line = str(body().get("line", "")).strip()
+    if not line:
+        return error("Empty command")
+    return call(lambda: {"reply": shared("piezo").command(line)})
 
 
 @api.get("/camera/sources")
@@ -243,9 +367,8 @@ def camera_sources():
 @api.put("/camera")
 def select_camera():
     """Switch the shared camera to another source (``null`` for none)."""
-    source = (request.get_json(silent=True) or {}).get("source")
     try:
-        shared("camera").select(source)
+        shared("camera").select(body().get("source"))
     except ValueError as exc:
         return error(str(exc))
     return jsonify(shared("camera").info())

@@ -118,5 +118,7 @@ curl -m5 http://$PI/api/health        # web service
 ssh -o ConnectTimeout=5 plotter@$PI    # SSH
 ```
 
-`microplotter.local` does not resolve across the two networks; the address is
-used instead, for example `make deploy PI=<address>`.
+`microplotter.local` does not resolve across the two networks, so the
+`make` targets fall back to the campus address set in `PI_FALLBACK` (see
+[Development and deployment](./development.md#make-targets)), and the
+interface is opened at `http://<address>/`.

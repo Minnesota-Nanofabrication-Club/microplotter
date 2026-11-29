@@ -1,4 +1,4 @@
-{# Machine tab: connection, job, jog pad, machine commands and console. Enabled states are managed by machine-panel.js. #}
+{# Machine tab: connection, job, jog pad, positioning, machine commands and console. Enabled states are managed by machine-panel.js. #}
 <div class="panel-form">
   <fieldset class="group-box">
     <legend>Connection</legend>
@@ -9,7 +9,7 @@
         <option value="duet">Duet 3 (Ethernet)</option>
       </select>
     </div>
-    <div class="form-row board-grbl" title="Serial port of the Arduino running GRBL (e.g. /dev/ttyUSB0)">
+    <div class="form-row board-grbl" title="Serial port of the Arduino running GRBL; /dev/grbl always refers to it, sim is a simulated machine">
       <label class="form-row-label" for="port">Port</label>
       <div class="input-group input-group-sm">
         <input class="form-control font-monospace" id="port" list="port-list" spellcheck="false">
@@ -40,13 +40,14 @@
     <div class="dro" title="Head position in work coordinates (mm)">
       <span class="dro-axis">X</span><span class="dro-value" id="dro-x">—</span>
       <span class="dro-axis">Y</span><span class="dro-value" id="dro-y">—</span>
+      <span class="dro-axis">Z</span><span class="dro-value" id="dro-z">—</span>
     </div>
   </fieldset>
 
   <fieldset class="group-box">
     <legend>Job</legend>
     <div class="button-grid">
-      <button class="btn btn-sm btn-run" id="run-job" data-enable="idle" title="Send the current design to the machine (starts from the work origin)"><i class="bi bi-play-fill"></i> Run job</button>
+      <button class="btn btn-sm btn-run" id="run-job" data-enable="idle" title="Send the G-code program to the machine (starts from the work origin)"><i class="bi bi-play-fill"></i> Run job</button>
       <button class="btn btn-sm btn-stop" data-action="stop" data-enable="connected" title="Stop the job and switch the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="pause" data-enable="connected" title="Feed hold: decelerate and pause the running job"><i class="bi bi-pause-fill"></i> Pause</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="resume" data-enable="connected" title="Continue after a pause or an M0 stop between groups"><i class="bi bi-skip-end-fill"></i> Resume</button>
@@ -60,19 +61,25 @@
 
   <fieldset class="group-box">
     <legend>Jog</legend>
-    <div class="jog-pad">
-      <button data-jog="-1,1" title="Move X− Y+ by one step">↖</button>
-      <button data-jog="0,1" title="Move Y+ by one step  (Ctrl+Up)">↑</button>
-      <button data-jog="1,1" title="Move X+ Y+ by one step">↗</button>
-      <button data-jog="-1,0" title="Move X− by one step  (Ctrl+Left)">←</button>
-      <button class="jog-stop" id="jog-stop" title="Cancel the current jog move  (Esc)">■</button>
-      <button data-jog="1,0" title="Move X+ by one step  (Ctrl+Right)">→</button>
-      <button data-jog="-1,-1" title="Move X− Y− by one step">↙</button>
-      <button data-jog="0,-1" title="Move Y− by one step  (Ctrl+Down)">↓</button>
-      <button data-jog="1,-1" title="Move X+ Y− by one step">↘</button>
+    <div class="jog-layout">
+      <div class="jog-pad">
+        <button data-jog="-1,1,0" title="Move X− Y+ by one step">↖</button>
+        <button data-jog="0,1,0" title="Move Y+ by one step (↑)">↑</button>
+        <button data-jog="1,1,0" title="Move X+ Y+ by one step">↗</button>
+        <button data-jog="-1,0,0" title="Move X− by one step (←)">←</button>
+        <button class="jog-stop" id="jog-stop" title="Cancel the current jog move (Esc)">■</button>
+        <button data-jog="1,0,0" title="Move X+ by one step (→)">→</button>
+        <button data-jog="-1,-1,0" title="Move X− Y− by one step">↙</button>
+        <button data-jog="0,-1,0" title="Move Y− by one step (↓)">↓</button>
+        <button data-jog="1,-1,0" title="Move X+ Y− by one step">↘</button>
+      </div>
+      <div class="jog-z">
+        <button data-jog="0,0,1" title="Move Z+ by one Z step (Page Up)">Z+</button>
+        <button data-jog="0,0,-1" title="Move Z− by one Z step (Page Down)">Z−</button>
+      </div>
     </div>
-    <div class="form-row" title="Distance moved per arrow click">
-      <label class="form-row-label" for="jog-step">Step</label>
+    <div class="form-row" title="XY distance moved per arrow click or arrow key">
+      <label class="form-row-label" for="jog-step">XY step</label>
       <div class="input-group input-group-sm">
         <input class="form-control" type="number" id="jog-step" min="0.001" max="100" step="0.001" data-decimals="3">
         <span class="input-group-text">mm</span>
@@ -86,11 +93,46 @@
         {% endfor %}
       </div>
     </div>
+    <div class="form-row" title="Z distance moved per Z+ / Z− click or Page Up / Page Down">
+      <label class="form-row-label" for="jog-step-z">Z step</label>
+      <div class="input-group input-group-sm">
+        <input class="form-control" type="number" id="jog-step-z" min="0.001" max="50" step="0.001" data-decimals="3">
+        <span class="input-group-text">mm</span>
+      </div>
+    </div>
     <div class="form-row" title="Speed of jog moves">
       <label class="form-row-label" for="jog-feed">Feed</label>
       <div class="input-group input-group-sm">
         <input class="form-control" type="number" id="jog-feed" min="1" max="10000" step="10" data-decimals="0">
         <span class="input-group-text">mm/min</span>
+      </div>
+    </div>
+    <p class="hint">Keyboard: arrow keys jog X and Y, Page Up / Page Down jog Z, Esc cancels. Holding a key sends one step.</p>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Position</legend>
+    <div class="move-row" title="Move to a position in work coordinates; empty fields keep their axis where it is">
+      {% for axis in ["x", "y", "z"] %}
+        <div class="input-group input-group-sm">
+          <span class="input-group-text">{{ axis | upper }}</span>
+          <input class="form-control" type="number" id="move-{{ axis }}" step="0.1" placeholder="—">
+        </div>
+      {% endfor %}
+    </div>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-outline-secondary" id="move-go" data-enable="idle" title="Move to the X, Y, Z entered above at the jog feed">Move to</button>
+      <button class="btn btn-sm btn-outline-secondary" id="move-here" title="Fill the fields with the current position">Use current</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="origin" data-enable="idle" title="Move the head to the work origin X0 Y0">Go to XY zero</button>
+      <button class="btn btn-sm btn-outline-secondary" data-zero="xy" data-enable="idle" title="Make the current head position the work origin X0 Y0; jobs start from here">Set XY zero here</button>
+    </div>
+    <div class="zero-row" role="group" aria-label="Set work zero">
+      <span class="form-row-label">Set zero</span>
+      <div class="btn-group btn-group-sm">
+        <button class="btn btn-outline-secondary" data-zero="x" data-enable="idle" title="Make the current X position zero">X</button>
+        <button class="btn btn-outline-secondary" data-zero="y" data-enable="idle" title="Make the current Y position zero">Y</button>
+        <button class="btn btn-outline-secondary" data-zero="z" data-enable="idle" title="Make the current Z position zero, e.g. with the tip touching the substrate">Z</button>
+        <button class="btn btn-outline-secondary" data-zero="xyz" data-enable="idle" title="Make the current position zero on all axes">All</button>
       </div>
     </div>
   </fieldset>
@@ -100,8 +142,6 @@
     <div class="button-grid">
       <button class="btn btn-sm btn-outline-secondary" data-action="unlock" data-enable="idle" title="Clear an alarm lock without homing. Only do this if you know where the head is.">Unlock ($X)</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="home" data-enable="idle" title="Run the homing cycle to find the limit switches (needs homing enabled, $22=1)">Home ($H)</button>
-      <button class="btn btn-sm btn-outline-secondary" data-action="zero" data-enable="idle" title="Make the current head position the work origin X0 Y0; jobs start from here">Set XY zero here</button>
-      <button class="btn btn-sm btn-outline-secondary" data-action="origin" data-enable="idle" title="Move the head to the work origin X0 Y0">Go to XY zero</button>
       <button class="btn btn-sm btn-outline-danger" data-action="reset" data-enable="connected" title="Soft reset GRBL: stops motion immediately and turns the piezo off">Soft reset</button>
     </div>
   </fieldset>

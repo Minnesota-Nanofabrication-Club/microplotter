@@ -24,6 +24,7 @@ from flask_bootstrap import Bootstrap5
 from clientSide.camera import Camera
 from clientSide.machine import MachineService
 from clientSide.machine.gpio import PanelIO
+from clientSide.piezo import PiezoService
 from clientSide.web.design import Design
 from clientSide.web.settings_form import PIEZO_PRESETS, SECTIONS
 
@@ -54,6 +55,7 @@ def default_profiles_dir() -> Path:
 def create_app(
     *,
     service: MachineService | None = None,
+    piezo: PiezoService | None = None,
     camera: Camera | None = None,
     data_dir: Path | None = None,
     profiles_dir: Path | None = None,
@@ -68,17 +70,18 @@ def create_app(
     Bootstrap5(app)
 
     profiles = profiles_dir or default_profiles_dir()
+    service = service or MachineService()
     app.extensions["microplotter"] = {
-        "service": service or MachineService(),
+        "service": service,
+        "piezo": piezo or PiezoService(service.message),
         "camera": camera or Camera(),
         "design": Design(data_dir or default_data_dir(), profiles / "microplotter.toml"),
         "profiles_dir": profiles,
         "version": app_version(),
     }
     if gpio:
-        machine = app.extensions["microplotter"]["service"]
-        panel = PanelIO(on_stop=machine.reset)
-        machine.subscribe(lambda event, data: panel.show_state(data.state) if event == "status" else None)
+        panel = PanelIO(on_stop=service.reset)
+        service.subscribe(lambda event, data: panel.show_state(data.state) if event == "status" else None)
 
     from clientSide.web.api import api, pages
 
@@ -115,6 +118,7 @@ def main(argv: list[str] | None = None) -> None:
     shared = app.extensions["microplotter"]
     atexit.register(shared["camera"].close)
     atexit.register(shared["service"].shutdown)
+    atexit.register(shared["piezo"].disconnect)
 
     if args.debug:
         app.run(host=args.host, port=args.port, debug=True, threaded=True)

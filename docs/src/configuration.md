@@ -42,6 +42,9 @@ Environment=MICROPLOTTER_CAMERA_ARGS=--hflip --vflip
 Environment=MICROPLOTTER_ESTOP_PIN=17
 ```
 
+The motion and piezo boards are connected from the web interface or the API
+and need no configuration.
+
 ## Plot settings
 
 The Export settings are stored as JSON in `settings.json` in the data

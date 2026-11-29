@@ -95,9 +95,17 @@ class GrblController(Controller):
         """Clear an alarm lock without homing (``$X``)."""
         self.command("$X")
 
-    def jog(self, dx: float, dy: float, feed: float) -> None:
+    def jog(self, dx: float, dy: float, dz: float, feed: float) -> None:
         """Relative jog with ``$J=``; cancel it with :meth:`jog_cancel`."""
-        self.command(f"$J=G91 G21 X{dx:.4f} Y{dy:.4f} F{feed:.0f}")
+        words = " ".join(f"{axis}{value:.4f}" for axis, value in zip("XYZ", (dx, dy, dz)) if value)
+        if words:
+            self.command(f"$J=G91 G21 {words} F{feed:.0f}")
+
+    def move_to(self, x: float | None, y: float | None, z: float | None, feed: float) -> None:
+        """Absolute move as a jog (``$J=G90``), so soft limits apply and it can be cancelled."""
+        words = " ".join(f"{axis}{value:.4f}" for axis, value in zip("XYZ", (x, y, z)) if value is not None)
+        if words:
+            self.command(f"$J=G90 G21 {words} F{feed:.0f}")
 
     def run_job(self, lines, *, progress=None, stop: threading.Event | None = None) -> None:
         """Stream the program with character counting and wait until the machine is idle."""

@@ -2,11 +2,14 @@
  * Export tab: shows the plot settings and sends changes to the server.
  *
  * Changes are sent 150 ms after the last edit (as the desktop app's debounce
- * does), and the server's reply, which contains the rebuilt job, is passed to
- * onDesign.
+ * does), and the server's reply, which contains the regenerated program, is
+ * passed to onDesign. The settings convert SVG designs; for a program opened
+ * as G-code only the bed size (used by the preview) applies.
  */
 
-import { attempt, formatNumber, showStatus } from "./ui.js";
+import { attempt, confirmDialog, formatNumber, showStatus } from "./ui.js";
+
+const PREVIEW_FIELDS = new Set(["bed_width", "bed_height"]);
 
 const DEBOUNCE_MS = 150;
 
@@ -21,6 +24,7 @@ export class ExportPanel {
     this.colorOf = colorOf;
     this.pending = {};
     this.timer = null;
+    this.design = null;
     this.groups = [];
     this.include = [];
     this.preset = document.getElementById("field-piezo_preset");
@@ -31,6 +35,7 @@ export class ExportPanel {
 
   /** Fill the form from a design returned by the API. */
   show(design) {
+    this.design = design;
     const s = design.settings;
     for (const element of this.form.elements) {
       if (!element.name || !(element.name in s) || element === document.activeElement) continue;
@@ -63,6 +68,14 @@ export class ExportPanel {
   async _send() {
     const changes = this.pending;
     this.pending = {};
+    if (this.design?.source === "svg" && this.design.edited) {
+      const proceed = await confirmDialog("Regenerate G-code",
+        "Changing this setting rebuilds the G-code from the SVG and discards the hand edits made in the G-code tab.\n\nContinue?");
+      if (!proceed) {
+        this.show(this.design);
+        return;
+      }
+    }
     const design = await attempt("PUT", "/api/settings", changes);
     this.onDesign(design ?? await attempt("GET", "/api/design"));
   }
@@ -115,6 +128,12 @@ export class ExportPanel {
   }
 
   _updateEnabled() {
+    const gcodeFile = this.design?.source === "gcode";
+    document.getElementById("export-notice").hidden = !gcodeFile;
+    for (const element of this.form.elements) {
+      if (element.name || element.id) element.disabled = gcodeFile && !PREVIEW_FIELDS.has(element.name);
+    }
+    if (gcodeFile) return;
     const fit = this.field("scale_mode").value === "fit";
     this.field("align").disabled = fit;
     this.field("scale").disabled = fit;

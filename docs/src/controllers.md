@@ -19,8 +19,9 @@ board-independent `MachineState`, so another board needs only a new subclass.
 | `poll()` | Refresh `state` while idle |
 | `command(line)` | Send one G-code line and wait for it to be accepted |
 | `home()`, `unlock()` | Homing cycle; clear an alarm without homing |
-| `set_zero()`, `goto_zero()` | Make the current position X0 Y0; move there |
-| `jog(dx, dy, feed)` | Relative move |
+| `set_zero(axes)`, `goto_zero()` | Make the current position zero on `axes` (default `XY`); move to X0 Y0 |
+| `jog(dx, dy, dz, feed)` | Relative move |
+| `move_to(x, y, z, feed)` | Move to a work position; None leaves an axis unchanged |
 | `run_job(lines, progress, stop)` | Run a program to completion |
 | `pause()`, `resume()`, `jog_cancel()`, `emergency_stop()` | Real-time operations |
 
@@ -46,7 +47,9 @@ TX line needs a level shifter; both boards must share ground.
 | --- | --- |
 | Home | `$H` (requires `$22=1`) |
 | Unlock | `$X` |
-| Jog | `$J=G91 G21 X… Y… F…` |
+| Jog | `$J=G91 G21 X… Y… Z… F…` |
+| Move to | `$J=G90 G21 X… Y… Z… F…`, so soft limits apply and it can be cancelled |
+| Set zero | `G10 L20 P1 X0 Y0 Z0` (selected axes) |
 | Pause, resume | `!`, `~` |
 | Jog cancel | `0x85` |
 | Emergency stop | Soft reset (Ctrl-X); after a reset during motion GRBL reports `ALARM:3` and must be homed or unlocked |
@@ -76,7 +79,7 @@ yet been tested on a board.
 | Unlock | `$X` | `M999` (the board restarts) |
 | Pause, resume | `!`, `~` | `M25`, `M24` |
 | Pause between groups | `M0` | `M226` (`M0` stops the job on RepRapFirmware; the program is rewritten on upload) |
-| Jog | `$J=…`, cancelled with `0x85` | `G91` / `G1` / `G90`, cancelled with `M410` |
+| Jog, move to | `$J=…`, cancelled with `0x85` | `G91`/`G90` with `G1`, cancelled with `M410` |
 | Emergency stop | Soft reset | `M112`, followed by `M999` |
 
 Board configuration lives on the Duet's SD card: CNC mode (`M453`) in

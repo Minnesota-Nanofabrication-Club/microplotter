@@ -18,7 +18,7 @@ export async function request(method, path, body) {
   const options = { method, headers: {} };
   if (typeof body === "string") {
     options.body = body;
-    options.headers["Content-Type"] = "image/svg+xml";
+    options.headers["Content-Type"] = "text/plain; charset=utf-8";
   } else if (body !== undefined) {
     options.body = JSON.stringify(body);
     options.headers["Content-Type"] = "application/json";

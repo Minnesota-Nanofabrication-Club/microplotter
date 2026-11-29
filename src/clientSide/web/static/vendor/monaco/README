@@ -1,0 +1,4 @@
+Monaco Editor 0.52.2 (min/vs build), from https://www.npmjs.com/package/monaco-editor.
+Only the editor core is included: loader.js, editor/, base/worker/ and base/browser/ (codicon font).
+Language services and the built-in syntax definitions are not included; the G-code language is defined in static/js/gcode-editor.js.
+To update, run scripts/vendor-monaco.sh VERSION.

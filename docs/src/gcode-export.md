@@ -103,6 +103,20 @@ line; an `ALARM` aborts the job. Error and alarm codes are reported with their
 meaning. Jobs run relative to the work origin, set with `G10 L20 P1 X0 Y0`
 (**Set XY zero here**) or by homing (`$H`, with `$22=1`).
 
+## Reading programs
+
+`gcode/program.py` reads a G-code program back into moves for the preview and
+the editor, so opened files and hand edits are shown the same way as
+generated programs. It interprets `G0`–`G3` (arcs by centre offset or radius),
+`G4`, `G20`/`G21`, `G90`/`G91`, `G92` and `M0`–`M9`. A feed move with the
+dispenser on (after `M3`, `M4`, `M7` or `M8`) is a draw move; everything else
+is travel. `; group: name` comments set the group of the following moves.
+
+Each point records its source line and the number of lines a GRBL stream has
+sent up to that line, which relates job progress to the preview. Lines longer
+than GRBL's limit, feed moves before any `F` word and commands that are not
+drawn (probing, jogs) are reported as warnings with their line numbers.
+
 ## Command-line tool
 
 `microplotter-gcode` exposes the same conversion and streaming:

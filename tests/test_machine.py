@@ -37,7 +37,7 @@ def test_sim_connects_and_reports_idle():
 
 def test_sim_jog_zero_and_goto():
     ctl = connected_sim()
-    ctl.jog(5, -2, 1000)
+    ctl.jog(5, -2, 0, 1000)
     assert wait_for(lambda: (ctl.poll(), ctl.state.state == "idle" and ctl.state.wpos[:2] == (5, -2))[1])
     ctl.set_zero()
     ctl.poll()
@@ -76,7 +76,7 @@ def test_service_connect_command_and_job():
     try:
         svc.connect("grbl", port="sim", baud=115200)
         assert wait_for(lambda: svc.connected)
-        svc.jog(1, 2, 2000)
+        svc.jog(1, 2, 0, 2000)
         assert wait_for(lambda: svc.state.wpos is not None and svc.state.wpos[:2] == (1, 2))
         svc.run_job(["G21", "G1 X3 Y3 F3000", "G1 X4 Y3"], "t")
         assert wait_for(lambda: svc.job and svc.job["result"] == "complete")
@@ -137,3 +137,15 @@ def test_sim_feed_hold_and_resume():
     ctl.resume()
     assert wait_for(lambda: (ctl.poll(), ctl.state.state == "idle")[1], 3)
     assert ctl.state.wpos[0] == 10
+
+
+def test_sim_z_jog_move_to_and_axis_zero():
+    ctl = connected_sim()
+    ctl.jog(0, 0, -2, 1000)
+    assert wait_for(lambda: (ctl.poll(), ctl.state.wpos == (0, 0, -2))[1])
+    ctl.move_to(3, None, 1, 2000)
+    assert wait_for(lambda: (ctl.poll(), ctl.state.wpos == (3, 0, 1))[1])
+    ctl.set_zero("z")
+    assert wait_for(lambda: (ctl.poll(), ctl.state.wpos == (3, 0, 0))[1])
+    with pytest.raises(ValueError):
+        ctl.set_zero("q")

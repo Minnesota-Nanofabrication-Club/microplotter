@@ -25,6 +25,14 @@ from dataclasses import dataclass, field
 STATES = ("disconnected", "idle", "run", "hold", "jog", "home", "alarm", "door", "check", "sleep", "unknown")
 
 
+def normalise_axes(axes: str) -> str:
+    """Upper-case axis letters in X, Y, Z order. Raises ``ValueError`` for other letters or none."""
+    letters = set(axes.upper())
+    if not letters or not letters <= set("XYZ"):
+        raise ValueError(f"axes must be letters from XYZ, not {axes!r}")
+    return "".join(axis for axis in "XYZ" if axis in letters)
+
+
 class MachineError(RuntimeError):
     """The board rejected a command, raised an alarm, or could not be reached."""
 
@@ -126,17 +134,25 @@ class Controller(ABC):
     def unlock(self) -> None:
         """Clear an alarm or fault without homing."""
 
-    def set_zero(self) -> None:
-        """Make the current position work X0 Y0 (``G10 L20``, understood by GRBL and RepRapFirmware)."""
-        self.command("G10 L20 P1 X0 Y0")
+    def set_zero(self, axes: str = "XY") -> None:
+        """Make the current position zero of the work coordinates on ``axes`` (any of X, Y, Z).
+
+        Uses ``G10 L20 P1``, which GRBL and RepRapFirmware both understand.
+        """
+        words = " ".join(f"{axis}0" for axis in normalise_axes(axes))
+        self.command(f"G10 L20 P1 {words}")
 
     def goto_zero(self) -> None:
         """Move to work X0 Y0."""
         self.command("G90 G0 X0 Y0")
 
     @abstractmethod
-    def jog(self, dx: float, dy: float, feed: float) -> None:
-        """Relative move by (dx, dy) mm at ``feed`` mm/min; cancellable."""
+    def jog(self, dx: float, dy: float, dz: float, feed: float) -> None:
+        """Relative move by (dx, dy, dz) mm at ``feed`` mm/min; cancellable with :meth:`jog_cancel`."""
+
+    @abstractmethod
+    def move_to(self, x: float | None, y: float | None, z: float | None, feed: float) -> None:
+        """Move to a position in work coordinates at ``feed`` mm/min; None leaves an axis where it is."""
 
     @abstractmethod
     def run_job(
