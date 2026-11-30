@@ -26,3 +26,5 @@
 - [Development and deployment](./development.md)
 - [Motion backend: GRBL and Duet 3](./motion-backend.md)
 - [Implementation status](./status.md)
+- [Temp working dev docs](./temp-working-dev-docs.md)
+  - [Piezo firmware vs. web app API](./piezo-api-comparison.md)

@@ -1,4 +1,8 @@
 # Raspberry Pi
+to ssh run
+ssh plotter@10.133.217.21
+to view server enter https://10.133.217.21 in the browser. You must be connected
+to eduroam or the umntc vpn.
 
 The web service runs on a Raspberry Pi 4 Model B with Raspberry Pi OS Lite
 (64-bit). This page describes the operating system choice, preparing the SD
@@ -84,3 +88,55 @@ profile. The first release is then installed with `make deploy`
 | `~/microplotter/deploy.env` | Options for every release, e.g. `EXTRAS="--extra pi"` |
 | `~/.local/share/microplotter/` | Settings (`settings.json`) and the last design (`design.svg`, `design.json`); kept across releases |
 | `/etc/systemd/system/microplotter.service` | The service; local changes go in `sudo systemctl edit microplotter` |
+
+## Duet Setup
+
+Duet is a board manufacture for 3d printer controllers. In this project we are
+using the duet in sbc mode. The rpi 4 is the controller. In order to set up the
+duet, the following commands must be run to set up the software.
+
+sudo raspi-config
+
+Then enable the spi interface
+
+Run these commands.
+wget -q https://pkg.duet3d.com/duet3d.gpg
+wget -q https://pkg.duet3d.com/duet3d.list
+sudo mv duet3d.gpg /etc/apt/trusted.gpg.d/
+sudo mv duet3d.list /etc/apt/sources.list.d/duet3d.list
+sudo chown root:root /etc/apt/trusted.gpg.d/duet3d.gpg
+sudo chown root:root /etc/apt/sources.list.d/duet3d.list
+
+sudo apt-get install apt-transport-https
+sudo apt-get update
+sudo apt-get install duetsoftwareframework
+
+Then run this command to increase the spi size and reboot
+
+echo "options spidev bufsiz=8192" | sudo tee /etc/modprobe.d/spidev.conf
+sudo reboot
+
+Update the duet web server config to use a different port than the main web ui.
+Update the 127.0.0.1 with * to make it open to the outside world. We will just
+be using the web ui which supports both duet and grbl so its just going to be
+used as an api.
+
+"Kestrel": {
+  "Endpoints": {
+    "Http": {
+      "Url": "http://127.0.0.1:8080"
+    }
+  }
+}
+
+Then start the server
+
+sudo systemctl start duetcontrolserver
+
+check logs if failed.
+
+sudo journalctl -u duetcontrolserver
+
+Run this once set up to make it run on boot.
+
+sudo systemctl enable duetwebserver
