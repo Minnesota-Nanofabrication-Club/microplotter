@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from clientSide import config
-from clientSide.gcode.grbl import GrblStatus, list_ports
+from backend.machine.grbl_protocol import GrblStatus, list_ports
 from clientSide.ui.jog_pad import JogPad
 from clientSide.workers import MachineWorker
 

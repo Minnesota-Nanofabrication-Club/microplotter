@@ -8,7 +8,7 @@ Threading rules, the same for every subclass:
 
 * ``connect``, ``close``, ``poll``, ``command``, ``jog``, ``home``, ``unlock``,
   ``set_zero``, ``goto_zero`` and ``run_job`` are called from a single worker
-  thread (see :class:`clientSide.machine.service.MachineService`).
+  thread (see :class:`backend.machine.service.MachineService`).
 * ``pause``, ``resume``, ``jog_cancel`` and ``emergency_stop`` are real-time
   operations and may be called from any thread, including while ``run_job``
   is running.
@@ -140,6 +140,17 @@ class Controller(ABC):
         Uses ``G10 L20 P1``, which GRBL and RepRapFirmware both understand.
         """
         words = " ".join(f"{axis}0" for axis in normalise_axes(axes))
+        self.command(f"G10 L20 P1 {words}")
+
+    def set_position(self, x: float | None = None, y: float | None = None, z: float | None = None) -> None:
+        """Give the current position these work coordinates; None leaves an axis' offset unchanged.
+
+        ``set_position(0, 0)`` is the same as ``set_zero("XY")``. Used to set the
+        work zero from an alignment marker (see :mod:`backend.alignment`).
+        """
+        words = " ".join(f"{axis}{value:.4f}" for axis, value in zip("XYZ", (x, y, z)) if value is not None)
+        if not words:
+            raise ValueError("give at least one of x, y, z")
         self.command(f"G10 L20 P1 {words}")
 
     def goto_zero(self) -> None:

@@ -46,8 +46,13 @@
 
   <fieldset class="group-box">
     <legend>Job</legend>
+    <div class="job-file" title="The program a job sends: what the preview and the G-code tab show">
+      <span class="form-row-label">Program</span>
+      <span class="job-file-name" id="job-file">None loaded</span>
+      <button class="btn btn-sm btn-outline-primary" data-command="open-file" id="job-load" title="Choose the file to run: from a researcher folder on the microplotter or from this computer"><i class="bi bi-folder2-open"></i> Load file…</button>
+    </div>
     <div class="button-grid">
-      <button class="btn btn-sm btn-run" id="run-job" data-enable="idle" title="Send the G-code program to the machine (starts from the work origin)"><i class="bi bi-play-fill"></i> Run job</button>
+      <button class="btn btn-sm btn-run" id="run-job" data-enable="idle" title="Send the loaded program to the machine (starts from the work origin); load a file first"><i class="bi bi-play-fill"></i> Run job</button>
       <button class="btn btn-sm btn-stop" data-action="stop" data-enable="connected" title="Stop the job and switch the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="pause" data-enable="connected" title="Feed hold: decelerate and pause the running job"><i class="bi bi-pause-fill"></i> Pause</button>
       <button class="btn btn-sm btn-outline-secondary" data-action="resume" data-enable="connected" title="Continue after a pause or an M0 stop between groups"><i class="bi bi-skip-end-fill"></i> Resume</button>
@@ -108,6 +113,34 @@
       </div>
     </div>
     <p class="hint">Keyboard: arrow keys jog X and Y, Page Up / Page Down jog Z, Esc cancels. Holding a key sends one step.</p>
+  </fieldset>
+
+  <fieldset class="group-box" id="alignment">
+    <legend>Alignment</legend>
+    <p class="hint mt-0">Line the piezo tip up with an alignment marker, then set the work zero from it.
+      The start offset is where the design's origin (X0 Y0) lies relative to the marker.</p>
+    <div class="move-row align-row" title="Start offset: distance from the alignment marker to the design's origin X0 Y0. 0, 0 makes the marker itself the zero.">
+      <div class="input-group input-group-sm">
+        <span class="input-group-text">X</span>
+        <input class="form-control" type="number" id="align-x" step="0.01" data-decimals="3" aria-label="Start offset X">
+      </div>
+      <div class="input-group input-group-sm">
+        <span class="input-group-text">Y</span>
+        <input class="form-control" type="number" id="align-y" step="0.01" data-decimals="3" aria-label="Start offset Y">
+      </div>
+      <span class="align-unit">mm offset</span>
+    </div>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-primary" id="align-zero" data-enable="idle" title="The tip is on the marker now: make marker + start offset the work zero (X0 Y0). Jobs then start at the offset from the marker."><i class="bi bi-crosshair"></i> Zero from marker</button>
+      <button class="btn btn-sm btn-outline-secondary" id="align-goto" data-enable="idle" title="Move the tip back to the marker (work position −offset) to check the alignment">Go to marker</button>
+      <button class="btn btn-sm btn-outline-secondary" data-action="origin" data-enable="idle" title="Move the tip to the job's start, the work zero X0 Y0">Go to start</button>
+      <button class="btn btn-sm btn-outline-secondary" id="align-reset" title="Set the start offset to 0, 0 (the marker becomes the zero)">Offset 0, 0</button>
+    </div>
+    <ol class="hint align-steps">
+      <li>Jog the tip onto the marker, watching the camera.</li>
+      <li>Enter the start offset and press <b>Zero from marker</b>.</li>
+      <li>Load the file and run the job.</li>
+    </ol>
   </fieldset>
 
   <fieldset class="group-box">

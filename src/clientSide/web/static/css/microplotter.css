@@ -357,3 +357,25 @@ body { font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-seri
 .file-table .file-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-actions { white-space: nowrap; text-align: right; }
 .file-actions .btn { padding: 0 5px; }
+
+/* Job box: the program a job sends, and Load file… */
+.job-file { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 6px; margin-bottom: 6px; }
+.job-file-name { color: var(--mp-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.job-file-name.loaded { color: var(--mp-text); font-weight: 600; }
+
+/* Alignment box */
+.align-row { grid-template-columns: 1fr 1fr auto; align-items: center; margin-bottom: 4px; }
+.align-unit { color: var(--mp-muted); font-size: 12px; white-space: nowrap; }
+.align-steps { padding-left: 18px; margin-bottom: 0; }
+
+/* Folder navigation in the Files tab and the Load file dialog */
+.folder-bar { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.crumbs { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; }
+.crumb.btn { padding: 0 3px; font-size: 12px; }
+.crumb-current { font-weight: 600; padding: 0 3px; }
+.crumb-sep { color: var(--mp-muted); }
+.file-table .bi { color: var(--mp-muted); }
+.file-table .bi-folder-fill { color: #d9a400; }
+.file-folder, .file-openable { cursor: pointer; }
+.file-folder:hover td, .file-openable:hover td { background: var(--mp-hover); }
+#open-browser .file-table .file-name { max-width: 28rem; }

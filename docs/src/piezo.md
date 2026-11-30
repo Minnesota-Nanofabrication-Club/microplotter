@@ -77,7 +77,7 @@ amplifier, which is the switching latency to allow for (with `tool_on_dwell`).
 | Piezo tab of the web interface | Connection, on/off/pulse, frequency, amplitude, mode, console |
 | `/api/piezo…` endpoints | HTTP (see [Web API](./web-api.md#piezo-board)) |
 | `clientSide.client.Microplotter.piezo_*` | Python scripts on any computer |
-| `clientSide.piezo.PiezoBoard` | Direct serial access on the Pi |
+| `backend.piezo.PiezoBoard` | Direct serial access on the Pi |
 
 The web service reads `status` at most twice a second while the board is
 connected, so pulses ending and trigger changes appear in the Piezo tab. Port

@@ -21,10 +21,11 @@ from pathlib import Path
 from flask import Flask
 from flask_bootstrap import Bootstrap5
 
+from backend import Alignment, Hardware
+from backend.machine import MachineService
+from backend.machine.gpio import PanelIO
+from backend.piezo import PiezoService
 from clientSide.camera import Camera
-from clientSide.machine import MachineService
-from clientSide.machine.gpio import PanelIO
-from clientSide.piezo import PiezoService
 from clientSide.web.design import Design
 from clientSide.web.files import Library
 from clientSide.web.settings_form import PIEZO_PRESETS, SECTIONS, STAGE_SIZES
@@ -72,24 +73,30 @@ def create_app(
     Bootstrap5(app)
 
     profiles = profiles_dir or default_profiles_dir()
+    data = data_dir or default_data_dir()
     service = service or MachineService()
+    hardware = Hardware(service, piezo or PiezoService(service.message), Alignment(data))
+    app.extensions["hardware"] = hardware
     app.extensions["microplotter"] = {
-        "service": service,
-        "piezo": piezo or PiezoService(service.message),
+        "hardware": hardware,
+        "service": hardware.motion,
+        "piezo": hardware.piezo,
         "camera": camera or Camera(),
-        "design": Design(data_dir or default_data_dir(), profiles / "microplotter.toml"),
+        "design": Design(data, profiles / "microplotter.toml"),
         "profiles_dir": profiles,
         "library": Library(files_root),
         "version": app_version(),
     }
     if gpio:
-        panel = PanelIO(on_stop=service.reset)
+        panel = PanelIO(on_stop=hardware.emergency_stop)
         service.subscribe(lambda event, data: panel.show_state(data.state) if event == "status" else None)
 
+    from backend.api import hardware_api
     from clientSide.web.api import api, pages
 
     app.register_blueprint(pages)
     app.register_blueprint(api, url_prefix="/api")
+    app.register_blueprint(hardware_api, url_prefix="/api")
     app.jinja_env.globals.update(
         settings_sections=SECTIONS,
         piezo_presets=PIEZO_PRESETS,
@@ -121,8 +128,7 @@ def main(argv: list[str] | None = None) -> None:
     app = create_app()
     shared = app.extensions["microplotter"]
     atexit.register(shared["camera"].close)
-    atexit.register(shared["service"].shutdown)
-    atexit.register(shared["piezo"].disconnect)
+    atexit.register(shared["hardware"].shutdown)
 
     if args.debug:
         app.run(host=args.host, port=args.port, debug=True, threaded=True)

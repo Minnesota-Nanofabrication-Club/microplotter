@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from clientSide.camera import Camera, CameraConfig, split_jpegs
-from clientSide.machine import sim
+from backend.machine import sim
 from clientSide.web import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,3 +257,103 @@ def test_split_jpegs():
     buffer = bytearray(b"junk" + first + second + b"\xff\xd8partial")
     assert split_jpegs(buffer) == [first, second]
     assert buffer == bytearray(b"\xff\xd8partial")
+
+
+def test_motion_routes_are_namespaced(app, client):
+    assert any(p["device"] == "sim" for p in client.get("/api/motion/ports").get_json())
+    assert client.post("/api/motion/connect", json={"kind": "grbl", "port": "sim"}).status_code == 200
+    machine = app.extensions["hardware"].motion
+    assert wait_for(lambda: machine.connected)
+    assert client.get("/api/motion").get_json()["connected"]
+    assert client.post("/api/motion/jog", json={"dx": 2, "feed": 3000}).status_code == 200
+    assert wait_for(lambda: machine.state.wpos == (2, 0, 0))
+    assert client.post("/api/motion/position", json={"x": 5, "y": -1}).status_code == 200
+    assert wait_for(lambda: machine.state.wpos == (5, -1, 0))
+    assert client.post("/api/motion/fly").status_code == 404
+    hardware = client.get("/api/hardware").get_json()
+    assert set(hardware) == {"motion", "piezo", "alignment"}
+
+
+def test_alignment_sets_zero_from_marker(app, client, tmp_path):
+    assert client.get("/api/alignment").get_json() == {"offset_x": 0, "offset_y": 0, "marker": [0, 0]}
+    assert client.put("/api/alignment", json={"offset_x": "far"}).status_code == 400
+    assert client.put("/api/alignment", json={"offset_x": 5000}).status_code == 400
+    alignment = client.put("/api/alignment", json={"offset_x": 2.5, "offset_y": -1}).get_json()
+    assert alignment == {"offset_x": 2.5, "offset_y": -1, "marker": [-2.5, 1]}
+    assert client.get("/api/state").get_json()["alignment"]["offset_x"] == 2.5
+    assert client.post("/api/alignment/zero").status_code == 409  # not connected
+
+    machine = connect_sim(app, client)
+    client.post("/api/motion/move", json={"x": 7, "y": 4, "feed": 3000})  # the tip is on the marker
+    assert wait_for(lambda: machine.state.wpos == (7, 4, 0))
+    assert client.post("/api/alignment/zero").get_json() == {"x": -2.5, "y": 1}
+    assert wait_for(lambda: machine.state.wpos == (-2.5, 1, 0))  # work zero = marker + offset
+    client.post("/api/motion/origin")
+    assert wait_for(lambda: machine.state.mpos == (9.5, 3, 0))
+    assert client.post("/api/alignment/goto", json={"feed": 3000}).get_json() == {"x": -2.5, "y": 1}
+    assert wait_for(lambda: machine.state.mpos == (7, 4, 0))
+
+    restarted = make_app(tmp_path)  # the offset is stored on the Pi
+    try:
+        assert restarted.test_client().get("/api/alignment").get_json()["offset_x"] == 2.5
+    finally:
+        restarted.extensions["hardware"].motion.shutdown()
+
+
+def test_stop_switches_the_piezo_off(app, client):
+    client.post("/api/piezo/connect", json={"port": "sim"})
+    client.put("/api/piezo", json={"amplitude": 5, "mode": "direct"})
+    client.post("/api/piezo/on")
+    assert client.get("/api/piezo").get_json()["on"]
+    assert client.post("/api/stop").status_code == 200  # works with the motion board disconnected
+    assert not client.get("/api/piezo").get_json()["on"]
+    client.post("/api/piezo/on")
+    assert client.post("/api/stop", json={"immediate": True}).status_code == 200
+    assert not client.get("/api/piezo").get_json()["requested"]
+
+
+def test_project_folders(client):
+    client.post("/api/users", json={"name": "alice"})
+    assert client.post("/api/files/alice/folders", json={"path": "wafer 12"}).status_code == 200
+    assert client.post("/api/files/alice/folders", json={"path": "../out"}).status_code == 409
+    assert client.post("/api/files/alice/folders", json={"path": ""}).status_code == 409
+    assert client.put("/api/files/alice/wafer 12/run1.gcode", data=SQUARE.encode()).status_code == 200
+    assert client.put("/api/files/alice/wafer 12/run1.gcode", data=b"x").status_code == 409
+    assert client.put("/api/files/alice/other/deep/a.svg", data=EXAMPLE.read_bytes()).status_code == 200
+
+    top = client.get("/api/files/alice").get_json()
+    assert [(e["name"], e["kind"]) for e in top] == [("other", "folder"), ("wafer 12", "folder")]
+    inside = client.get("/api/files/alice?folder=wafer 12").get_json()
+    assert [(e["path"], e["kind"]) for e in inside] == [("wafer 12/run1.gcode", "gcode")]
+    assert client.get("/api/files/alice?folder=nope").status_code == 409
+    assert client.get("/api/files/alice?folder=../..").status_code == 409
+
+    design = client.post("/api/files/alice/wafer 12/run1.gcode/open").get_json()
+    assert design["name"] == "run1.gcode"
+    assert client.get("/api/files/alice/wafer 12/run1.gcode").get_data(as_text=True) == SQUARE
+    assert client.post("/api/files/alice/save", json={"name": "copy.gcode", "folder": "wafer 12"}).status_code == 200
+    assert {e["name"] for e in client.get("/api/files/alice?folder=wafer 12").get_json()} == {"run1.gcode", "copy.gcode"}
+
+    assert client.delete("/api/files/alice/wafer 12").status_code == 409  # not empty
+    client.delete("/api/files/alice/wafer 12/run1.gcode")
+    client.delete("/api/files/alice/wafer 12/copy.gcode")
+    assert client.delete("/api/files/alice/wafer 12").status_code == 200
+    assert [e["name"] for e in client.get("/api/files/alice").get_json()] == ["other"]
+
+
+def test_placement_bounds_and_resize(client):
+    design = open_svg(client).get_json()
+    x0, y0, x1, y1 = design["svg"]["placement"]["bounds"]
+    assert (round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)) == (2, 2, 18, 18)
+    # What the resize handles send: double the size, bottom-left corner at (10, 5).
+    scale = abs(design["svg"]["placement"]["a"]) * 2 * 96 / 25.4
+    moved = client.put("/api/settings", json={"scale_mode": "physical", "align": "bbox", "scale": scale,
+                                              "offset_x": 10, "offset_y": 5}).get_json()
+    assert [round(v, 3) for v in moved["svg"]["placement"]["bounds"]] == [10, 5, 42, 37]
+    assert [round(v, 3) for v in moved["program"]["bounds"]] == [10, 5, 42, 37]
+
+
+def test_example_svgs_convert(client):
+    for example in ("calibration.svg", "test-pattern.svg"):
+        design = client.post(f"/api/design?name={example}", data=(ROOT / "examples" / example).read_bytes()).get_json()
+        assert design["program"]["step_count"] > 0 and not design["svg"]["warnings"], example

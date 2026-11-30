@@ -4,12 +4,13 @@
 
 | Path | Contents |
 | --- | --- |
-| `src/clientSide/gcode/` | `settings.py` (PlotSettings), `convert.py` (SVG to G-code with vpype), `program.py` (reading G-code), `grbl.py` (GRBL protocol), `cli.py` (`microplotter-gcode`) |
-| `src/clientSide/machine/` | Controller interface, GRBL and Duet controllers, simulator, worker service, GPIO |
+| `src/backend/` | Hardware backend: `hardware.py` (`Hardware`: motion + piezo + alignment, coordinated stop), `api.py` (hardware HTTP routes), `alignment.py` (start offset from a marker) |
+| `src/backend/machine/` | Controller interface, `grbl_protocol.py` (GRBL serial protocol), GRBL and Duet controllers, simulator, worker service, GPIO |
+| `src/backend/piezo.py` | Piezo board protocol client, simulator and service |
+| `src/clientSide/gcode/` | `settings.py` (PlotSettings), `convert.py` (SVG to G-code with vpype), `program.py` (reading G-code), `cli.py` (`microplotter-gcode`) |
 | `src/clientSide/camera.py` | Camera discovery and capture |
-| `src/clientSide/piezo.py` | Piezo board protocol client, simulator and service |
 | `src/clientSide/client.py` | Python client for the web API |
-| `src/clientSide/web/` | Flask application: `api.py` (endpoints), `design.py` (SVG, program and settings), `files.py` (researcher folders), `settings_form.py` (Export tab fields), `templates/`, `static/` |
+| `src/clientSide/web/` | Flask application: `api.py` (design, file and camera endpoints), `design.py` (SVG, program and settings), `files.py` (researcher folders), `settings_form.py` (Export tab fields), `templates/`, `static/` |
 | `src/clientSide/ui/`, `app.py`, `workers.py` | Qt desktop application |
 | `tests/` | Test suite |
 | `firmware/pico-piezo/` | MicroPython firmware for the piezo board's Pico: `config.py`, `piezo_driver.py`, `main.py` |

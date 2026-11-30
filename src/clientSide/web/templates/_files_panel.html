@@ -1,12 +1,12 @@
-{# Files tab: researcher folders on the microplotter. Managed by files-panel.js. #}
-<div class="panel-form">
+{# Files tab: researcher folders on the microplotter, with project sub-folders. Managed by files-panel.js (FilesPanel). #}
+<div class="panel-form" id="files-browser">
   <fieldset class="group-box">
     <legend>Researcher</legend>
     <div class="form-row" title="Folder on the microplotter (/home/plotter/&lt;name&gt;) whose files are listed below">
-      <label class="form-row-label" for="files-user">Folder</label>
+      <label class="form-row-label" for="files-user">Researcher</label>
       <div class="input-group input-group-sm">
-        <select class="form-select form-select-sm" id="files-user"></select>
-        <button class="btn btn-outline-secondary" id="files-add-user" title="Create a folder for a new researcher"><i class="bi bi-person-plus"></i></button>
+        <select class="form-select form-select-sm" id="files-user" data-role="user"></select>
+        <button class="btn btn-outline-secondary" data-role="add-user" title="Create a folder for a new researcher"><i class="bi bi-person-plus"></i></button>
       </div>
     </div>
   </fieldset>
@@ -14,9 +14,9 @@
   <fieldset class="group-box">
     <legend>Store on the microplotter</legend>
     <div class="button-grid">
-      <button class="btn btn-sm btn-outline-secondary" id="files-upload" data-files title="Copy files from this computer into the folder">Upload from computer…</button>
-      <button class="btn btn-sm btn-outline-secondary" data-command="save-to-files" data-files title="Store the current G-code program in the folder">Save G-code here…</button>
-      <button class="btn btn-sm btn-outline-secondary" id="files-save-svg" data-files title="Store the current SVG design in the folder">Save SVG here…</button>
+      <button class="btn btn-sm btn-outline-secondary" id="files-upload" data-files title="Copy files from this computer into the folder shown below">Upload from computer…</button>
+      <button class="btn btn-sm btn-outline-secondary" data-command="save-to-files" data-files title="Store the current G-code program in the folder shown below">Save G-code here…</button>
+      <button class="btn btn-sm btn-outline-secondary" id="files-save-svg" data-files title="Store the current SVG design in the folder shown below">Save SVG here…</button>
       <button class="btn btn-sm btn-outline-secondary" id="files-refresh" data-files title="Reload the file list">Refresh</button>
     </div>
     <input type="file" id="files-upload-input" multiple hidden>
@@ -24,10 +24,16 @@
 
   <fieldset class="group-box">
     <legend>Files</legend>
+    <div class="folder-bar">
+      <button class="btn btn-sm btn-outline-secondary" data-role="up" title="Go up to the parent folder"><i class="bi bi-arrow-up"></i></button>
+      <nav class="crumbs" data-role="crumbs" aria-label="Folder"></nav>
+      <button class="btn btn-sm btn-outline-secondary" data-role="new-folder" data-files title="Create a project folder here"><i class="bi bi-folder-plus"></i> New folder</button>
+    </div>
     <table class="table table-sm file-table">
       <thead><tr><th>Name</th><th class="text-end">Size</th><th>Modified</th><th></th></tr></thead>
-      <tbody id="files-list"><tr><td colspan="4" class="text-body-secondary">Choose or create a researcher folder</td></tr></tbody>
+      <tbody data-role="list" id="files-list"><tr><td colspan="4" class="text-body-secondary">Choose or create a researcher folder</td></tr></tbody>
     </table>
-    <p class="hint">Open loads an SVG as the design or G-code as the program. Download copies a file to this computer.</p>
+    <p class="hint">Keep each project in its own folder: <b>New folder</b>, then click a folder to open it.
+      <i class="bi bi-box-arrow-in-right"></i> loads an SVG as the design or G-code as the program.</p>
   </fieldset>
 </div>

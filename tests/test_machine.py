@@ -3,10 +3,10 @@ import time
 
 import pytest
 
-from clientSide.machine import MachineError, MachineService, make_controller
-from clientSide.machine.duet import rrf_program
-from clientSide.machine.grbl import GrblController
-from clientSide.machine import sim
+from backend.machine import MachineError, MachineService, make_controller
+from backend.machine.duet import rrf_program
+from backend.machine.grbl import GrblController
+from backend.machine import sim
 
 
 @pytest.fixture(autouse=True)

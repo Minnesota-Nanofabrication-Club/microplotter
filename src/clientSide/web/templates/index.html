@@ -8,6 +8,7 @@
     <div class="dropdown">
       <button class="menubar-item" data-bs-toggle="dropdown"><u>F</u>ile</button>
       <ul class="dropdown-menu">
+        {{ menu_item("open-file", "Load file…", "Ctrl+L", "folder2-open") }}
         {{ menu_item("open-gcode", "Open G-code…", "Ctrl+O", "file-earmark-code") }}
         {{ menu_item("open-svg", "Open SVG…", "Ctrl+Shift+O", "file-earmark-image") }}
         {{ menu_item("convert", "Convert SVG to G-code", "", "arrow-repeat") }}
@@ -56,6 +57,7 @@
   </nav>
 
   <div class="toolbar" role="toolbar">
+    <button class="tool" data-command="open-file" title="Load a file from a researcher folder on the microplotter or from this computer (Ctrl+L)"><i class="bi bi-folder2-open"></i> Load file</button>
     <button class="tool" data-command="open-gcode" title="Open a G-code file from this computer as the program (Ctrl+O)"><i class="bi bi-file-earmark-code"></i> Open G-code</button>
     <button class="tool" data-command="open-svg" title="Open an SVG design from this computer (Ctrl+Shift+O)"><i class="bi bi-file-earmark-image"></i> Open SVG</button>
     <button class="tool" data-command="convert" title="Convert the SVG to G-code with the Export settings, replacing the program"><i class="bi bi-arrow-repeat"></i> Convert to G-code</button>
@@ -64,7 +66,7 @@
     <span class="tool-separator"></span>
     <button class="tool" data-command="fit" title="Zoom the preview to show the whole bed (Ctrl+0)"><i class="bi bi-arrows-fullscreen"></i> Fit preview</button>
     <span class="tool-separator"></span>
-    <button class="tool tool-stop" data-command="stop" title="Stop the job or reset the machine; switches the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
+    <button class="tool tool-stop" data-command="stop" title="Stop the job or reset the machine, and switch the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
     <input type="file" id="gcode-input" accept=".gcode,.gc,.g,.nc,.ngc,.tap,.txt" hidden>
     <input type="file" id="svg-input" accept=".svg,image/svg+xml" hidden>
   </div>
@@ -84,6 +86,7 @@
         <div class="tab-content view-content">
           <div class="tab-pane show active" id="view-preview">
             <div class="preview-bar">
+              <button class="btn btn-sm btn-outline-primary" data-command="open-file" title="Change the file under preview: load another file from the microplotter or this computer (Ctrl+L)"><i class="bi bi-folder2-open"></i> Change file…</button>
               <div class="btn-group btn-group-sm" role="group" aria-label="Previews">
                 <input type="checkbox" class="btn-check" id="show-gcode" checked>
                 <label class="btn btn-outline-secondary" for="show-gcode" title="Show the toolpath drawn from the G-code">G-code</label>
@@ -97,6 +100,8 @@
                 </select>
               </label>
               <button class="btn btn-sm btn-outline-secondary" id="fit-svg" title="Scale the SVG to fill the active area of the stage (Export › Scaling: Fit to the active area)"><i class="bi bi-aspect-ratio"></i> Fit SVG to stage</button>
+              <input type="checkbox" class="btn-check" id="show-handles" checked>
+              <label class="btn btn-sm btn-outline-secondary" for="show-handles" title="Move and resize the SVG on the stage: drag inside its box to move it, drag a corner to resize it (keeps proportions). Updates Export › Scale and Offset."><i class="bi bi-bounding-box-circles"></i> Resize handles</label>
               <span class="spacer"></span>
               <span class="stale-note" id="stale-note" hidden>G-code is out of date
                 <button class="btn btn-sm btn-warning" data-command="convert" title="Convert the SVG with the current settings, replacing the program">Convert</button></span>

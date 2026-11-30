@@ -1,5 +1,7 @@
 /**
- * Machine tab: connection, job controls, jog pad, machine commands and console.
+ * Machine tab: connection, job controls, alignment, jog pad, machine commands
+ * and console. Requests go to the hardware API under /api/motion and
+ * /api/alignment (src/backend/api.py).
  *
  * Machine state comes from the server (see update()). Buttons marked
  * data-enable="idle" work only when connected and not busy; "connected" ones
@@ -18,6 +20,7 @@ export class MachinePanel {
     this.jobRunning = false;
     this.connecting = false;
     this.position = null;
+    this.alignment = { offset_x: 0, offset_y: 0, marker: [0, 0] };
     this.$ = (id) => document.getElementById(id);
     this._restorePreferences();
     this._bind();
@@ -64,6 +67,25 @@ export class MachinePanel {
     return position;
   }
 
+  /** Show the loaded program's name next to Load file… */
+  showDesign(design) {
+    const label = this.$("job-file");
+    const loaded = Boolean(design?.program.step_count);
+    label.textContent = loaded ? `${design.name}${design.edited ? " (edited)" : ""}` : design?.svg ? `${design.svg.name} (not converted)` : "None loaded";
+    label.title = loaded ? design.program.summary : "";
+    label.classList.toggle("loaded", loaded);
+  }
+
+  /** Apply the alignment part of GET /api/state (shared by every browser). */
+  updateAlignment(alignment) {
+    if (!alignment) return;
+    this.alignment = alignment;
+    for (const [axis, key] of [["x", "offset_x"], ["y", "offset_y"]]) {
+      const input = this.$(`align-${axis}`);
+      if (document.activeElement !== input && Number(input.value) !== alignment[key]) input.value = formatNumber(input, alignment[key]);
+    }
+  }
+
   /** Jog one step in direction (dx, dy, dz), each −1, 0 or 1; used by the pads and the keyboard. */
   jog(dx, dy, dz = 0) {
     if (!this.idle) {
@@ -73,17 +95,17 @@ export class MachinePanel {
     const step = Number(this.$("jog-step").value);
     const stepZ = Number(this.$("jog-step-z").value);
     const feed = Number(this.$("jog-feed").value);
-    attempt("POST", "/api/jog", { dx: dx * step, dy: dy * step, dz: dz * stepZ, feed });
+    attempt("POST", "/api/motion/jog", { dx: dx * step, dy: dy * step, dz: dz * stepZ, feed });
   }
 
   /** Cancel a jog that is still moving. */
   jogCancel() {
-    if (this.connected) attempt("POST", "/api/action/jog_cancel");
+    if (this.connected) attempt("POST", "/api/motion/jog_cancel");
   }
 
   /** Reload the serial port suggestions. */
   async refreshPorts() {
-    const ports = await attempt("GET", "/api/ports");
+    const ports = await attempt("GET", "/api/motion/ports");
     if (!ports) return;
     this.$("port-list").replaceChildren(...ports.map((p) => new Option(p.description, p.device)));
     if (!this.$("port").value && ports.length) this.$("port").value = ports[0].device;
@@ -114,7 +136,13 @@ export class MachinePanel {
 
     this.$("run-job").addEventListener("click", () => this._runJob());
     for (const button of document.querySelectorAll("#tab-machine [data-action]")) {
-      button.addEventListener("click", () => attempt("POST", `/api/action/${button.dataset.action}`));
+      button.addEventListener("click", () => {
+        // Stop and Soft reset also switch the piezo off, whatever its trigger mode (see Hardware.stop).
+        const action = button.dataset.action;
+        if (action === "stop") attempt("POST", "/api/stop");
+        else if (action === "reset") attempt("POST", "/api/stop", { immediate: true });
+        else attempt("POST", `/api/motion/${action}`);
+      });
     }
 
     for (const button of document.querySelectorAll("#tab-machine [data-jog]")) {
@@ -122,8 +150,18 @@ export class MachinePanel {
       button.addEventListener("click", () => this.jog(dx, dy, dz));
     }
     for (const button of document.querySelectorAll("#tab-machine [data-zero]")) {
-      button.addEventListener("click", () => attempt("POST", "/api/zero", { axes: button.dataset.zero }));
+      button.addEventListener("click", () => attempt("POST", "/api/motion/zero", { axes: button.dataset.zero }));
     }
+    for (const axis of ["x", "y"]) {
+      this.$(`align-${axis}`).addEventListener("change", () => this._saveOffset());
+    }
+    this.$("align-reset").addEventListener("click", () => {
+      this.$("align-x").value = formatNumber(this.$("align-x"), 0);
+      this.$("align-y").value = formatNumber(this.$("align-y"), 0);
+      this._saveOffset();
+    });
+    this.$("align-zero").addEventListener("click", () => this._zeroFromMarker());
+    this.$("align-goto").addEventListener("click", () => attempt("POST", "/api/alignment/goto", { feed: Number(this.$("jog-feed").value) }));
     this.$("move-go").addEventListener("click", () => this._moveTo());
     this.$("move-here").addEventListener("click", () => {
       for (const [i, axis] of ["x", "y", "z"].entries()) {
@@ -147,13 +185,13 @@ export class MachinePanel {
       const line = input.value.trim();
       if (!line) return;
       showStatus(`> ${line}`, "command");
-      if (await attempt("POST", "/api/command", { line })) input.value = "";
+      if (await attempt("POST", "/api/motion/command", { line })) input.value = "";
     });
   }
 
   async _toggleConnection() {
     if (this.connected) {
-      await attempt("POST", "/api/disconnect");
+      await attempt("POST", "/api/motion/disconnect");
       return;
     }
     const board = this.$("board").value;
@@ -168,7 +206,28 @@ export class MachinePanel {
       remember("duetHost", body.host);
       showStatus(`Connecting to ${body.host}…`);
     }
-    this.connecting = Boolean(await attempt("POST", "/api/connect", body));
+    this.connecting = Boolean(await attempt("POST", "/api/motion/connect", body));
+  }
+
+  /** Store the start offset entered (shared by every browser). */
+  async _saveOffset() {
+    const offset = {};
+    for (const [axis, key] of [["x", "offset_x"], ["y", "offset_y"]]) {
+      const value = this.$(`align-${axis}`).value.trim();
+      offset[key] = value === "" ? 0 : Number(value);
+    }
+    const alignment = await attempt("PUT", "/api/alignment", offset);
+    if (alignment) {
+      this.updateAlignment(alignment);
+      showStatus(`Start offset X ${alignment.offset_x} mm, Y ${alignment.offset_y} mm from the marker`);
+    }
+  }
+
+  async _zeroFromMarker() {
+    // Save an offset still being typed before using it.
+    if ([this.$("align-x"), this.$("align-y")].includes(document.activeElement)) await this._saveOffset();
+    const position = await attempt("POST", "/api/alignment/zero");
+    if (position) showStatus(`Work zero set from the marker: the tip is now at X ${position.x} Y ${position.y}`);
   }
 
   async _moveTo() {
@@ -181,20 +240,22 @@ export class MachinePanel {
       showStatus("Enter at least one of X, Y, Z");
       return;
     }
-    await attempt("POST", "/api/move", { ...target, feed: Number(this.$("jog-feed").value) });
+    await attempt("POST", "/api/motion/move", { ...target, feed: Number(this.$("jog-feed").value) });
   }
 
   async _runJob() {
     const design = this.currentDesign();
     if (!design || !design.program.step_count) {
-      showStatus("Open an SVG design or a G-code file first");
+      showStatus("Load a file first (Load file…)");
       return;
     }
     const program = design.program;
     let text = `Run ${design.name}${design.edited ? " (edited)" : ""}?\n\n${program.summary}`;
-    const warnings = [...design.svg_warnings, ...program.warnings.map((w) => `line ${w.line}: ${w.message}`)];
+    const warnings = [...(design.svg?.warnings ?? []), ...program.warnings.map((w) => `line ${w.line}: ${w.message}`)];
     if (warnings.length) text += `\n\nWarnings:\n• ${warnings.slice(0, 8).join("\n• ")}${warnings.length > 8 ? `\n… and ${warnings.length - 8} more` : ""}`;
-    text += "\n\nThe job starts from the current work zero (X0 Y0).";
+    const [ox, oy] = [this.alignment.offset_x, this.alignment.offset_y];
+    text += "\n\nThe job starts from the current work zero (X0 Y0)";
+    text += ox || oy ? `, ${ox} mm in X and ${oy} mm in Y from the alignment marker if the zero was set from it.` : ".";
     if (await confirmDialog("Run job", text)) await attempt("POST", "/api/job");
   }
 

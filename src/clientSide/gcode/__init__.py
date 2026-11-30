@@ -8,7 +8,7 @@
 * :mod:`~clientSide.gcode.settings`: :class:`PlotSettings`
 * :mod:`~clientSide.gcode.convert`: SVG to G-code with vpype and vpype-gcode
 * :mod:`~clientSide.gcode.program`: reading G-code back into moves
-* :mod:`~clientSide.gcode.grbl`: the GRBL serial protocol
+* :mod:`~backend.machine.grbl_protocol`: the GRBL serial protocol
 * :mod:`~clientSide.gcode.cli`: the ``microplotter-gcode`` command
 """
 

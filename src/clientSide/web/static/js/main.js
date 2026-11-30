@@ -6,7 +6,7 @@
 
 import { CameraDock } from "./camera-dock.js";
 import { ExportPanel } from "./export-panel.js";
-import { FilesPanel } from "./files-panel.js";
+import { FilesPanel, OpenDialog } from "./files-panel.js";
 import { GcodeEditor } from "./gcode-editor.js";
 import { dockVisible, initSplitters, restoreDocks, setDockVisible } from "./layout.js";
 import { MachinePanel } from "./machine-panel.js";
@@ -15,6 +15,7 @@ import { Preview, SvgPreview } from "./preview.js";
 import { appendLog, attempt, confirmDialog, messageBox, recall, remember, request, showStatus, typingInField } from "./ui.js";
 
 const POLL_MS = 250;
+const PX_PER_MM = 96 / 25.4;
 const POLL_HIDDEN_MS = 2000;
 const MAX_LISTED_WARNINGS = 5;
 
@@ -30,6 +31,11 @@ const machinePanel = new MachinePanel(() => design);
 const piezoPanel = new PiezoPanel();
 const camera = new CameraDock();
 const filesPanel = new FilesPanel(() => design, (next) => showDesign(next, true));
+const openDialog = new OpenDialog((next) => {
+  showDesign(next, true);
+  showStatus(`Loaded ${next.name ?? next.svg?.name}`);
+});
+let jobRunning = false;
 
 /**
  * Display a design returned by the API: preview, editor warnings, Export tab and header.
@@ -42,8 +48,12 @@ function showDesign(next, refit = false) {
   const svgOpened = next.svg?.name !== design?.svg?.name;
   design = next;
   const program = design.program;
+  // A highlighted editor line means nothing in another file.
+  if (opened) preview.setHighlight(null);
   preview.setDesign(design, refit || opened);
   svgPreview.setSvg(design, refit || svgOpened);
+  machinePanel.showDesign(design);
+  updateHandles();
   syncStageMenu(design.settings);
   exportPanel.show(design);
   editor.setWarnings(program.warnings);
@@ -73,6 +83,40 @@ function showDesign(next, refit = false) {
   for (const button of document.querySelectorAll('[data-command="export"]')) button.disabled = !program.step_count;
   for (const button of document.querySelectorAll('[data-command="convert"], #fit-svg')) button.disabled = !design.svg;
   for (const button of document.querySelectorAll('[data-command="export-svg"]')) button.disabled = !design.svg;
+}
+
+/** Show the resize handles when wanted and allowed (not while a job runs). */
+function updateHandles() {
+  const editable = document.getElementById("show-handles").checked && !jobRunning;
+  preview.setBoxEditable(editable);
+  svgPreview.setBoxEditable(editable);
+}
+
+/**
+ * The design box was moved or resized on a preview: place the SVG there by
+ * setting physical scale, bounding-box alignment and the offset.
+ * @param {{box: number[], k: number}} change  new box [x0, y0, x1, y1] in mm and the scale factor applied
+ */
+async function applyPlacement({ box, k }) {
+  if (!design?.svg?.placement) return;
+  const scale = Math.abs(design.svg.placement.a) * k * PX_PER_MM;
+  const changes = {
+    scale_mode: "physical",
+    align: "bbox",
+    scale: Number(scale.toPrecision(8)),
+    offset_x: Number(box[0].toFixed(4)),
+    offset_y: Number(box[1].toFixed(4)),
+  };
+  const next = await attempt("PUT", "/api/settings", changes);
+  if (!next) {
+    preview.cancelWarp();
+    svgPreview.cancelWarp();
+    return;
+  }
+  showDesign(next);
+  const [width, height] = [box[2] - box[0], box[3] - box[1]];
+  showStatus(`SVG placed at X ${box[0].toFixed(3)} Y ${box[1].toFixed(3)} mm, ${width.toFixed(3)} × ${height.toFixed(3)} mm (scale ${changes.scale.toFixed(4)})`);
+  if (next.stale) showStatus("The program was edited or opened as G-code, so it was not reconverted: use Convert to apply the new placement", "warn");
 }
 
 async function reloadDesign() {
@@ -173,6 +217,7 @@ function showView(name) {
 }
 
 const COMMANDS = {
+  "open-file": () => openDialog.show(),
   "open-gcode": () => document.getElementById("gcode-input").click(),
   "open-svg": () => document.getElementById("svg-input").click(),
   convert,
@@ -197,13 +242,14 @@ const COMMANDS = {
   "jog-z-up": () => machinePanel.jog(0, 0, 1),
   "jog-z-down": () => machinePanel.jog(0, 0, -1),
   "jog-cancel": () => machinePanel.jogCancel(),
-  stop: () => attempt("POST", "/api/action/stop"),
+  stop: () => attempt("POST", "/api/stop"),
   guide: () => showGuide("guide-quick"),
   shortcuts: () => showGuide("guide-keys"),
   about: () => bootstrap.Modal.getOrCreateInstance("#about-dialog").show(),
 };
 
 const SHORTCUTS = {
+  "Ctrl+l": "open-file",
   "Ctrl+o": "open-gcode",
   "Ctrl+Shift+o": "open-svg",
   "Ctrl+e": "export",
@@ -250,6 +296,12 @@ function bindCommands() {
     });
   }
   for (const id of ["show-gcode", "show-svg"]) document.getElementById(id).addEventListener("change", updatePreviewLayout);
+  document.getElementById("show-handles").addEventListener("change", (event) => {
+    remember("handles", event.target.checked);
+    updateHandles();
+  });
+  preview.onPlacement = applyPlacement;
+  svgPreview.onPlacement = applyPlacement;
   document.getElementById("stage-size").addEventListener("change", async (event) => {
     if (event.target.value === "custom") {
       bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tab-export"]')).show();
@@ -313,6 +365,14 @@ async function poll() {
     const running = Boolean(machine.job?.running);
     preview.setProgress(running ? machine.job.done : null);
     editor.setReadOnly(running);
+    if (running !== jobRunning) {
+      jobRunning = running;
+      updateHandles();
+    }
+    machinePanel.updateAlignment(state.alignment);
+    const marker = state.alignment && (state.alignment.offset_x || state.alignment.offset_y) ? state.alignment.marker : null;
+    preview.setAlignmentMarker(marker);
+    svgPreview.setAlignmentMarker(marker);
     piezoPanel.update(state.piezo);
     camera.update(state.camera);
     if (design && state.design_revision !== design.revision && !editor.pending) await reloadDesign();
@@ -328,6 +388,7 @@ restoreDocks();
 const previews = recall("previews", { gcode: true, svg: false });
 document.getElementById("show-gcode").checked = previews.gcode;
 document.getElementById("show-svg").checked = previews.svg;
+document.getElementById("show-handles").checked = recall("handles", true);
 updatePreviewLayout();
 camera.setVisible(dockVisible("camera"));
 bindCommands();

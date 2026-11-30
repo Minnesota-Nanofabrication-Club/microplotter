@@ -28,3 +28,4 @@
 - [Implementation status](./status.md)
 - [Temp working dev docs](./temp-working-dev-docs.md)
   - [Piezo firmware vs. web app API](./piezo-api-comparison.md)
+  - [Plan: connecting the web UI and the piezo board](./piezo-integration-plan.md)

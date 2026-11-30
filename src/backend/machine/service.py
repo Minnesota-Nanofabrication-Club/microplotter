@@ -1,6 +1,6 @@
 """The machine connection shared by every client of the web application.
 
-:class:`MachineService` owns one :class:`~clientSide.machine.base.Controller`
+:class:`MachineService` owns one :class:`~backend.machine.base.Controller`
 on a dedicated worker thread. Blocking operations (connecting, commands,
 homing, jobs) are queued to that thread and run one at a time; real-time
 operations (pause, resume, stop, jog cancel) run immediately on the calling
@@ -21,7 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import Any
 
-from clientSide.machine.base import Controller, JobCancelled, MachineError, MachineState, normalise_axes
+from backend.machine.base import Controller, JobCancelled, MachineError, MachineState, normalise_axes
 
 log = logging.getLogger(__name__)
 
@@ -172,6 +172,14 @@ class MachineService:
         axes = normalise_axes(axes)
         self._submit(lambda: (self.message(f"Setting work zero on {axes}"), self._require().set_zero(axes)))
 
+    def set_position(self, x: float | None = None, y: float | None = None, z: float | None = None) -> None:
+        """Give the current position these work coordinates (``G10 L20 P1``); None leaves an axis unchanged."""
+        target = " ".join(f"{a}{v:g}" for a, v in zip("XYZ", (x, y, z)) if v is not None)
+        if not target:
+            raise ValueError("give at least one of x, y, z")
+        self._submit(lambda: (self.message(f"Setting the current position to {target}"),
+                              self._require().set_position(x, y, z)))
+
     def stop(self) -> None:
         """Stop the running job (decelerate, then reset), or reset the board when no job runs."""
         if self.job_running:
@@ -316,11 +324,11 @@ def make_controller(kind: str, **params: Any) -> Controller:
     Other keyword arguments are passed to the controller (``on_status``, ``on_message``).
     """
     if kind == "grbl":
-        from clientSide.machine.grbl import GrblController
+        from backend.machine.grbl import GrblController
 
         return GrblController(params.pop("port"), int(params.pop("baud", 115200)), **params)
     if kind == "duet":
-        from clientSide.machine.duet import DuetController
+        from backend.machine.duet import DuetController
 
         return DuetController(params.pop("host"), params.pop("password", ""), **params)
     raise ValueError(f"unknown controller kind {kind!r} (expected grbl or duet)")

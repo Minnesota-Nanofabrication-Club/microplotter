@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from clientSide.gcode.grbl import (
+from backend.machine.grbl_protocol import (
     RX_BUFFER_SIZE,
     Grbl,
     GrblError,

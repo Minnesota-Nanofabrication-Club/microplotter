@@ -8,6 +8,8 @@
  */
 
 const EDIT_DELAY_MS = 400;
+/** Cursor-change sources that are not the user moving the cursor. */
+const PROGRAMMATIC_CURSOR = new Set(["api", "restoreState", "modelChange"]);
 let monacoReady = null;
 
 /** Load Monaco once and register the G-code language. */
@@ -108,7 +110,13 @@ export class GcodeEditor {
         this.onEdit(this.text);
       }, EDIT_DELAY_MS);
     });
-    this.editor.onDidChangeCursorPosition((event) => this.onCursor(event.position.lineNumber));
+    // Report only cursor moves made by the user. Replacing the text (a new file, a conversion,
+    // another browser's edit) also moves the cursor; reporting those highlighted whatever
+    // moves happened to be on the old cursor line in the new program.
+    this.editor.onDidChangeCursorPosition((event) => {
+      if (this.applying || PROGRAMMATIC_CURSOR.has(event.source)) return;
+      this.onCursor(event.position.lineNumber);
+    });
     this._applyMarkers();
   }
 
@@ -140,6 +148,7 @@ export class GcodeEditor {
     if (!this.editor) return;
     this.editor.revealLineInCenter(line);
     this.editor.setPosition({ lineNumber: line, column: 1 });
+    this.onCursor(line);
   }
 
   _applyMarkers() {

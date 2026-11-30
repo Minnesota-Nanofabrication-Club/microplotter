@@ -1,19 +1,19 @@
-"""GRBL 1.1 controller, using :class:`clientSide.gcode.grbl.Grbl` for the serial protocol.
+"""GRBL 1.1 controller, using :class:`backend.machine.grbl_protocol.Grbl` for the serial protocol.
 
 The port is the Arduino's USB serial device (``/dev/ttyUSB0``, ``/dev/ttyACM0``,
 or ``/dev/grbl`` from the udev rule in ``deploy/``) or the Raspberry Pi's UART
 on GPIO 14/15 (``/dev/serial0``). The UART uses 3.3 V logic and an Arduino Uno
 5 V, so the Uno's TX line needs a level shifter.
 
-The port name ``sim`` connects to :class:`clientSide.machine.sim.SimulatedGrbl`.
+The port name ``sim`` connects to :class:`backend.machine.sim.SimulatedGrbl`.
 """
 
 from __future__ import annotations
 
 import threading
 
-from clientSide.gcode.grbl import Grbl, GrblError, GrblStatus, StreamCancelled
-from clientSide.machine.base import Controller, JobCancelled, MachineError, MachineState
+from backend.machine.grbl_protocol import Grbl, GrblError, GrblStatus, StreamCancelled
+from backend.machine.base import Controller, JobCancelled, MachineError, MachineState
 
 _STATE_MAP = {
     "Idle": "idle", "Run": "run", "Hold": "hold", "Jog": "jog", "Alarm": "alarm",
@@ -39,7 +39,7 @@ class GrblController(Controller):
     def __init__(self, port: str, baudrate: int = 115200, *, serial_factory=None, **kw) -> None:
         super().__init__(**kw)
         if port == "sim" and serial_factory is None:
-            from clientSide.machine.sim import SimulatedGrbl
+            from backend.machine.sim import SimulatedGrbl
 
             serial_factory = SimulatedGrbl
         self.port = port

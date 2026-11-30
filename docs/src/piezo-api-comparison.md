@@ -1,5 +1,12 @@
 # Piezo firmware vs. web app API
 
+> Update 2026-11-30: the hardware code moved from `src/clientSide/` to
+> `src/backend/` (`backend/piezo.py`, `backend/machine/`, routes in
+> `backend/api.py`). §D1 (Stop leaving the piezo on) and §E4 (client gaps) are
+> fixed; the rest is scheduled in the
+> [integration plan](./piezo-integration-plan.md). Paths below are as they
+> were when this report was written.
+
 This report compares the Piezo Rev C MicroPython firmware (`firmware/pico-piezo/main.py`, `piezo_driver.py`, `config.py`) against the web application stack (`src/clientSide/piezo.py`, `src/clientSide/web/api.py`, `src/clientSide/web/static/js/piezo-panel.js`, `src/clientSide/client.py`, and `src/clientSide/machine/service.py`) and catalogs the missing patchwork between them.
 
 ## 1. How the firmware API works (`firmware/pico-piezo/`)

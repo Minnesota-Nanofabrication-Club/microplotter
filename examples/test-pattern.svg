@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Microplotter test pattern, 40 x 30 mm, four layers (one group each with Group by: layer):
+
+  alignment  cross-hairs 3 mm in from the bottom-left and top-right corners. The
+             bottom-left one is at X 3, Y 3 on the stage with the default placement
+             (page corner at the work zero), so with Machine > Alignment start
+             offset X 3, Y 3 and the tip on a marker, it lands on that marker.
+  shapes     rectangle, circle, ellipse, five-pointed star and a rounded rectangle
+  curves     cubic and quadratic Bezier waves and an arc
+  fine       a 1 mm ruler with 0.5 mm ticks, a 0.25 mm line-spacing comb and 0.2 mm dots
+
+  Each layer has its own stroke colour, so Group by: color gives the same groups.
+  Units are millimetres (width/height in mm, viewBox in the same numbers).
+-->
+<svg xmlns="http://www.w3.org/2000/svg"
+     xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+     width="40mm" height="30mm" viewBox="0 0 40 30">
+  <g inkscape:groupmode="layer" inkscape:label="alignment" fill="none" stroke="#7b2fbf" stroke-width="0.1">
+    <path d="M 1 27 H 5 M 3 25 V 29"/>
+    <circle cx="3" cy="27" r="1"/>
+    <path d="M 35 3 H 39 M 37 1 V 5"/>
+    <circle cx="37" cy="3" r="1"/>
+  </g>
+
+  <g inkscape:groupmode="layer" inkscape:label="shapes" fill="none" stroke="#000000" stroke-width="0.1">
+    <rect x="7" y="4" width="8" height="6"/>
+    <circle cx="21" cy="7" r="3"/>
+    <ellipse cx="30" cy="7" rx="3.5" ry="2"/>
+    <polygon points="11,12 11.94,14.71 14.80,14.76 12.52,16.49 13.35,19.24 11,17.6 8.65,19.24 9.48,16.49 7.20,14.76 10.06,14.71"/>
+    <rect x="17" y="12.5" width="8" height="6" rx="1.5" ry="1.5"/>
+  </g>
+
+  <g inkscape:groupmode="layer" inkscape:label="curves" fill="none" stroke="#1f5bd1" stroke-width="0.1">
+    <path d="M 27 16 C 28.5 12, 30 20, 31.5 16 S 34.5 12, 36 16"/>
+    <path d="M 27 19 Q 28.5 17, 30 19 T 33 19 T 36 19"/>
+    <path d="M 7 22 A 4 4 0 0 1 15 22"/>
+  </g>
+
+  <g inkscape:groupmode="layer" inkscape:label="fine" fill="none" stroke="#1e8e3e" stroke-width="0.05">
+    <!-- ruler: 10 mm with ticks every 0.5 mm, longer every 1 mm -->
+    <path d="M 17 26 H 27"/>
+    <path d="M 17 26 V 24.8 M 18 26 V 25.2 M 19 26 V 25.2 M 20 26 V 25.2 M 21 26 V 25.2 M 22 26 V 24.8
+             M 23 26 V 25.2 M 24 26 V 25.2 M 25 26 V 25.2 M 26 26 V 25.2 M 27 26 V 24.8
+             M 17.5 26 V 25.6 M 18.5 26 V 25.6 M 19.5 26 V 25.6 M 20.5 26 V 25.6 M 21.5 26 V 25.6
+             M 22.5 26 V 25.6 M 23.5 26 V 25.6 M 24.5 26 V 25.6 M 25.5 26 V 25.6 M 26.5 26 V 25.6"/>
+    <!-- comb: 2 mm long lines 0.25 mm apart -->
+    <path d="M 29 22 V 24 M 29.25 22 V 24 M 29.5 22 V 24 M 29.75 22 V 24 M 30 22 V 24
+             M 30.25 22 V 24 M 30.5 22 V 24 M 30.75 22 V 24 M 31 22 V 24"/>
+    <!-- dots: 0.2 mm circles on a 0.5 mm pitch -->
+    <circle cx="33" cy="23" r="0.1"/><circle cx="33.5" cy="23" r="0.1"/><circle cx="34" cy="23" r="0.1"/>
+    <circle cx="33" cy="23.5" r="0.1"/><circle cx="33.5" cy="23.5" r="0.1"/><circle cx="34" cy="23.5" r="0.1"/>
+    <circle cx="33" cy="24" r="0.1"/><circle cx="33.5" cy="24" r="0.1"/><circle cx="34" cy="24" r="0.1"/>
+  </g>
+</svg>

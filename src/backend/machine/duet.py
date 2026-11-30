@@ -26,7 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from clientSide.machine.base import Controller, JobCancelled, MachineError, MachineState
+from backend.machine.base import Controller, JobCancelled, MachineError, MachineState
 
 JOB_PATH = "0:/gcodes/microplotter.gcode"
 

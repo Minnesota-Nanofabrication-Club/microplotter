@@ -4,10 +4,19 @@
  * moves dashed, and the current head position.
  *
  * While a job runs, moves already sent are drawn solid and the rest faded.
- * The moves of the line under the editor's cursor are highlighted.
+ * The moves of the line last clicked in the G-code editor are highlighted in
+ * magenta, with a note naming the line; clicking the preview clears it.
+ *
+ * When the program is a conversion of an SVG, the design's bounding box is
+ * drawn with four corner handles: drag inside it to move the design, drag a
+ * corner to resize it (proportions are kept). Releasing reports the new box
+ * through onPlacement(), and the conversion settings are updated from it.
+ *
+ * The alignment marker (where the tip was when the work zero was set from
+ * the marker, see the Machine tab) is drawn as a cross-hair.
  *
  * Coordinates are machine millimetres with Y up. Scroll to zoom about the
- * pointer, drag to pan, double-click to fit.
+ * pointer, drag empty space to pan, double-click to fit.
  */
 
 const COLORS = {
@@ -20,14 +29,20 @@ const COLORS = {
   xAxis: "#d93025",
   yAxis: "#1e8e3e",
   marker: "#d93025",
-  highlight: "#ff8c00",
+  // Magenta: unlike orange, it cannot be confused with a group colour from FALLBACK.
+  highlight: "#d6168c",
   text: "#7a7f87",
+  box: "#2f6fdb",
+  alignment: "#7b2fbf",
 };
 
 /** Colours for groups whose SVG colour is missing, repeated, or too light to see on the bed. */
 const FALLBACK = ["#4e79a7", "#f28e2b", "#e15759", "#76b7b2", "#59a14f", "#edc948", "#b07aa1", "#ff9da7"];
 const GRID_STEPS = [0.1, 0.5, 1, 2, 5, 10, 20, 50, 100];
 const PENDING_ALPHA = 0.3;
+const HANDLE_PX = 9;
+const MIN_SCALE_FACTOR = 0.01;
+const IDENTITY = { k: 1, ax: 0, ay: 0, tx: 0, ty: 0 };
 
 export class Preview {
   /** @param {HTMLCanvasElement} canvas */
@@ -44,6 +59,13 @@ export class Preview {
     this.progress = null;
     this.highlightLine = null;
     this.emptyMessage = ["Open a G-code file or an SVG design to preview the toolpath", "(Open G-code, Open SVG)"];
+    this.box = null;            // design bounding box [x0, y0, x1, y1] in mm, when it can be moved and resized
+    this.boxEditable = false;
+    this.warp = IDENTITY;       // move/resize being dragged, or waiting for the server's new conversion
+    this.drag = null;
+    this.alignmentMarker = null;
+    /** Called with {box, k} when a move or resize of the design box ends. */
+    this.onPlacement = null;
     this._bindInput();
     new ResizeObserver(() => this.fit()).observe(canvas);
   }
@@ -60,8 +82,38 @@ export class Preview {
     this.paths = design.program.paths;
     this.hasProgram = design.program.step_count > 0;
     this.groupColors = this._groupColors(design.program.groups, design.svg?.colors ?? {});
+    // The handles move the SVG; on the G-code preview they apply only to a program converted from it.
+    this._setBox(design.source === "svg" ? design.svg?.placement?.bounds : null);
     if (refit || bedChanged || !this.view) this.fit();
     else this.draw();
+  }
+
+  /** Allow or forbid moving and resizing the design (forbidden while a job runs). */
+  setBoxEditable(editable) {
+    if (editable === this.boxEditable) return;
+    this.boxEditable = editable;
+    if (!editable) this.drag = null;
+    this.draw();
+  }
+
+  /** Drop a move or resize that the server did not accept. */
+  cancelWarp() {
+    this.warp = IDENTITY;
+    this.draw();
+  }
+
+  /** Show the alignment marker at work position [x, y], or hide it with null. */
+  setAlignmentMarker(position) {
+    const same = position && this.alignmentMarker && position[0] === this.alignmentMarker[0] && position[1] === this.alignmentMarker[1];
+    if (same || (!position && !this.alignmentMarker)) return;
+    this.alignmentMarker = position;
+    this.draw();
+  }
+
+  _setBox(bounds) {
+    this.box = Array.isArray(bounds) && bounds.length === 4 ? bounds : null;
+    this.warp = IDENTITY;
+    this.drag = null;
   }
 
   /** Show the head at work position [x, y], or hide the marker with null. */
@@ -141,7 +193,16 @@ export class Preview {
     this._line(X(0), Y(0), X(axis), Y(0), COLORS.xAxis, 2);
     this._line(X(0), Y(0), X(0), Y(axis), COLORS.yAxis, 2);
 
-    this._drawContent(X, Y);
+    const warp = this.warp;
+    if (warp === IDENTITY) {
+      this._drawContent(X, Y, warp);
+    } else {
+      const wx = (x) => X(warp.ax + warp.k * (x - warp.ax) + warp.tx);
+      const wy = (y) => Y(warp.ay + warp.k * (y - warp.ay) + warp.ty);
+      this._drawContent(wx, wy, warp);
+    }
+    this._drawAlignmentMarker(X, Y);
+    this._drawBox(X, Y);
 
     if (this.head) {
       const r = (Math.max(w, h) / 100) * scale;
@@ -159,6 +220,12 @@ export class Preview {
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
     ctx.fillText(`grid ${this.gridStep} mm  ·  stage ${w} × ${h} mm`, rect.width - 10, rect.height - 8);
+    if (this.highlightLine !== null && this.hasProgram) {
+      ctx.textAlign = "right";
+      ctx.textBaseline = "top";
+      ctx.fillStyle = COLORS.highlight;
+      ctx.fillText(`Line ${this.highlightLine} of the G-code editor highlighted — click the preview to clear`, rect.width - 10, 6);
+    }
     if (!this.hasProgram) {
       ctx.font = "15px system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -169,7 +236,7 @@ export class Preview {
   }
 
   /** Draw the program's moves and the highlighted line (overridden by SvgPreview). */
-  _drawContent(X, Y) {
+  _drawContent(X, Y, _warp) {
     const ctx = this.ctx;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -241,6 +308,107 @@ export class Preview {
     ctx.globalAlpha = 1;
   }
 
+  /** The design box after the current move or resize, [x0, y0, x1, y1] in mm. */
+  _warpedBox() {
+    const { k, ax, ay, tx, ty } = this.warp;
+    const [x0, y0, x1, y1] = this.box;
+    return [ax + k * (x0 - ax) + tx, ay + k * (y0 - ay) + ty, ax + k * (x1 - ax) + tx, ay + k * (y1 - ay) + ty];
+  }
+
+  /** Corners of a box as {name, x, y}; the names are the cursor directions. */
+  static _corners([x0, y0, x1, y1]) {
+    return [{ name: "sw", x: x0, y: y0 }, { name: "se", x: x1, y: y0 }, { name: "ne", x: x1, y: y1 }, { name: "nw", x: x0, y: y1 }];
+  }
+
+  /** The design's bounding box with corner handles and, while dragging, its size and position. */
+  _drawBox(X, Y) {
+    if (!this.box || !this.hasProgram) return;
+    const ctx = this.ctx;
+    const box = this._warpedBox();
+    const [x0, y0, x1, y1] = box;
+    ctx.save();
+    ctx.strokeStyle = COLORS.box;
+    ctx.lineWidth = 1;
+    ctx.setLineDash(this.boxEditable ? [5, 3] : [2, 4]);
+    ctx.strokeRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1));
+    ctx.setLineDash([]);
+    if (this.boxEditable) {
+      for (const corner of Preview._corners(box)) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(X(corner.x) - HANDLE_PX / 2, Y(corner.y) - HANDLE_PX / 2, HANDLE_PX, HANDLE_PX);
+        ctx.strokeRect(X(corner.x) - HANDLE_PX / 2 + 0.5, Y(corner.y) - HANDLE_PX / 2 + 0.5, HANDLE_PX - 1, HANDLE_PX - 1);
+      }
+    }
+    if (this.drag || this.warp !== IDENTITY) {
+      ctx.fillStyle = COLORS.box;
+      ctx.font = "11px system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "bottom";
+      const label = `${(x1 - x0).toFixed(3)} × ${(y1 - y0).toFixed(3)} mm at X ${x0.toFixed(3)} Y ${y0.toFixed(3)}`;
+      ctx.fillText(label, X(x0), Y(y1) - 6);
+    }
+    ctx.restore();
+  }
+
+  /** Cross-hair and label where the alignment marker is in work coordinates. */
+  _drawAlignmentMarker(X, Y) {
+    if (!this.alignmentMarker) return;
+    const ctx = this.ctx;
+    const [mx, my] = [X(this.alignmentMarker[0]), Y(this.alignmentMarker[1])];
+    ctx.save();
+    ctx.strokeStyle = COLORS.alignment;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(mx, my, 7, 0, 2 * Math.PI);
+    ctx.moveTo(mx - 12, my); ctx.lineTo(mx + 12, my);
+    ctx.moveTo(mx, my - 12); ctx.lineTo(mx, my + 12);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.alignment;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("marker", mx + 9, my + 4);
+    ctx.restore();
+  }
+
+  /** What a pointer at canvas position (px, py) would grab: a corner name, "move", or null. */
+  _hitBox(px, py) {
+    if (!this.box || !this.boxEditable || !this.hasProgram || !this.view) return null;
+    const { scale, ox, oy } = this.view;
+    const X = (x) => ox + x * scale;
+    const Y = (y) => oy - y * scale;
+    const box = this._warpedBox();
+    for (const corner of Preview._corners(box)) {
+      if (Math.abs(px - X(corner.x)) <= HANDLE_PX && Math.abs(py - Y(corner.y)) <= HANDLE_PX) return corner.name;
+    }
+    const [x0, y0, x1, y1] = box;
+    return px >= X(x0) && px <= X(x1) && py >= Y(y1) && py <= Y(y0) ? "move" : null;
+  }
+
+  /** Canvas pixel position to stage mm. */
+  _toStage(px, py) {
+    const { scale, ox, oy } = this.view;
+    return [(px - ox) / scale, (oy - py) / scale];
+  }
+
+  /** Update the warp while dragging the box. */
+  _dragBox(px, py) {
+    const [x, y] = this._toStage(px, py);
+    const drag = this.drag;
+    if (drag.mode === "move") {
+      this.warp = { k: 1, ax: 0, ay: 0, tx: x - drag.start[0], ty: y - drag.start[1] };
+      return;
+    }
+    // Uniform scale about the opposite corner: project the pointer onto the box diagonal.
+    const [ax, ay] = drag.anchor;
+    const [cx, cy] = drag.corner;
+    const [dx, dy] = [cx - ax, cy - ay];
+    const length2 = dx * dx + dy * dy;
+    if (length2 <= 0) return;
+    const k = Math.max(MIN_SCALE_FACTOR, ((x - ax) * dx + (y - ay) * dy) / length2);
+    this.warp = { k, ax, ay, tx: 0, ty: 0 };
+  }
+
   /** Grid inside the bed: about 10–25 cells across, every fifth line darker. */
   _drawGrid(X, Y) {
     const [w, h] = this.bed;
@@ -282,23 +450,69 @@ export class Preview {
 
   _bindInput() {
     const canvas = this.canvas;
-    let drag = null;
+    let pan = null;
+    const local = (event) => {
+      const rect = canvas.getBoundingClientRect();
+      return [event.clientX - rect.left, event.clientY - rect.top];
+    };
     canvas.addEventListener("pointerdown", (event) => {
-      drag = { x: event.clientX, y: event.clientY };
+      if (event.button !== 0 && event.button !== 1) return;
+      const [px, py] = local(event);
+      const hit = event.button === 0 ? this._hitBox(px, py) : null;
       canvas.setPointerCapture(event.pointerId);
+      if (hit) {
+        const box = this._warpedBox();
+        this.box = box;
+        this.warp = IDENTITY;
+        const corners = Preview._corners(box);
+        const index = corners.findIndex((c) => c.name === hit);
+        this.drag = {
+          mode: hit === "move" ? "move" : "resize",
+          start: this._toStage(px, py),
+          corner: index >= 0 ? [corners[index].x, corners[index].y] : null,
+          anchor: index >= 0 ? [corners[(index + 2) % 4].x, corners[(index + 2) % 4].y] : null,
+        };
+        return;
+      }
+      pan = { x: event.clientX, y: event.clientY, moved: false };
       canvas.classList.add("panning");
     });
     canvas.addEventListener("pointermove", (event) => {
-      if (!drag || !this.view) return;
-      this.view.ox += event.clientX - drag.x;
-      this.view.oy += event.clientY - drag.y;
-      drag = { x: event.clientX, y: event.clientY };
-      this.draw();
+      if (!this.view) return;
+      const [px, py] = local(event);
+      if (this.drag) {
+        this._dragBox(px, py);
+        this.draw();
+        return;
+      }
+      if (pan) {
+        pan.moved ||= Math.abs(event.clientX - pan.x) + Math.abs(event.clientY - pan.y) > 2;
+        this.view.ox += event.clientX - pan.x;
+        this.view.oy += event.clientY - pan.y;
+        pan.x = event.clientX;
+        pan.y = event.clientY;
+        this.draw();
+        return;
+      }
+      const hit = this._hitBox(px, py);
+      canvas.style.cursor = hit === "move" ? "move" : hit === "nw" || hit === "se" ? "nwse-resize" : hit ? "nesw-resize" : "";
     });
-    canvas.addEventListener("pointerup", () => {
-      drag = null;
+    const release = () => {
+      if (this.drag) {
+        this.drag = null;
+        const { k, tx, ty } = this.warp;
+        const changed = Math.abs(k - 1) > 1e-6 || Math.abs(tx) > 1e-6 || Math.abs(ty) > 1e-6;
+        if (changed && this.onPlacement) this.onPlacement({ box: this._warpedBox(), k });
+        else this.warp = IDENTITY;
+        this.draw();
+        return;
+      }
+      if (pan && !pan.moved && this.highlightLine !== null) this.setHighlight(null);
+      pan = null;
       canvas.classList.remove("panning");
-    });
+    };
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
     canvas.addEventListener("wheel", (event) => {
       if (!this.view) return;
       event.preventDefault();
@@ -347,6 +561,7 @@ export class SvgPreview extends Preview {
     const svg = design.svg;
     this.placement = svg?.placement ?? null;
     this.hasProgram = Boolean(svg);
+    this._setBox(svg?.placement?.bounds);
     if (!svg) {
       this.image = null;
       this.draw();
@@ -361,9 +576,14 @@ export class SvgPreview extends Preview {
     image.src = `/api/svg?r=${design.revision}`;
   }
 
-  _drawContent(X, Y) {
+  _drawContent(X, Y, warp) {
     if (!this.image || !this.placement?.page) return;
-    const { a, d, e, f, page } = this.placement;
+    const { page } = this.placement;
+    const { k, ax, ay, tx, ty } = warp;
+    const a = k * this.placement.a;
+    const d = k * this.placement.d;
+    const e = ax + k * (this.placement.e - ax) + tx;
+    const f = ay + k * (this.placement.f - ay) + ty;
     const { scale, ox, oy } = this.view;
     const ctx = this.ctx;
     ctx.save();

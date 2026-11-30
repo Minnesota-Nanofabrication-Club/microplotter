@@ -39,11 +39,14 @@ test suite (`make test`), which runs against the GRBL and piezo simulators.
       and apply them before a job
 - [ ] Calibrate amplitude percent against measured piezo voltage (Vpp)
 - [ ] Host heartbeat so the output stops if the Pi stops talking (the firmware has none)
+- [ ] Host-side piezo fixes, arming the piezo around a job, and hardware tests:
+      see docs/src/piezo-integration-plan.md (phases 1–3)
 
 ## Camera
 
 - [ ] Test the Raspberry Pi camera (`rpicam-vid`) and a USB camera on the Pi
-- [ ] Camera calibration (pixels to mm, camera-to-nozzle offset)
+- [ ] Camera calibration (pixels to mm, camera-to-nozzle offset); the alignment
+      start offset assumes the tip itself is put on the marker
 - [ ] Overlay the toolpath on the camera image; click on the image to move there
 
 ## SVG conversion and programs
@@ -57,7 +60,7 @@ test suite (`make test`), which runs against the GRBL and piezo simulators.
 - [ ] Access control: user accounts or a password; researcher folders are
       open to anyone who can reach the Pi
 - [ ] HTTPS (needed for a browser to use the laptop's own camera)
-- [ ] Sub-folders, renaming and backups of researcher files
+- [ ] Renaming, moving and backups of researcher files (project sub-folders are done)
 - [ ] Layout for phones and small tablets
 
 ## Desktop application

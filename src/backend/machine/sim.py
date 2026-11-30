@@ -1,7 +1,7 @@
 """A simulated GRBL board for development and tests.
 
 :class:`SimulatedGrbl` implements the part of the pyserial interface that
-:class:`clientSide.gcode.grbl.Grbl` uses (``write``, ``readline``,
+:class:`backend.machine.grbl_protocol.Grbl` uses (``write``, ``readline``,
 ``in_waiting``, ``reset_input_buffer``, ``close``). It answers with a banner,
 ``ok`` for every line, and status reports, and supports feed hold, resume, soft
 reset, ``$J`` jogs, ``G0``/``G1`` moves in absolute or relative mode, ``G10 L20``

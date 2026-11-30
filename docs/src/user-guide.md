@@ -32,22 +32,28 @@ do not overwrite it; the preview bar then shows *G-code is out of date* with a
 
 ## Typical session
 
-1. **Open SVG** (or **Open G-code**), from this computer or from the Files tab.
+1. **Load file** (toolbar, preview bar *Change file…*, or the Machine tab's
+   Job box): an SVG or G-code file from a researcher's project folder on the
+   microplotter, or from this computer.
 2. In the preview, choose the **Stage** size and check the SVG and G-code
-   previews side by side; adjust size and placement in the Export tab, or use
-   **Fit SVG to stage**.
+   previews side by side. Drag inside the dashed box to move the design and
+   drag a corner handle to resize it, or set size and placement in the Export
+   tab, or use **Fit SVG to stage**.
 3. On the **Machine** tab, **Connect**; then **Home**, or **Unlock** on a
    machine without limit switches.
 4. On the **Piezo** tab, **Connect**, set the frequency and amplitude, and test
    with **Pulse** in direct mode; select external mode and **On** for the job.
-5. Position the head with the arrow keys (Page Up / Page Down for Z) and the
-   camera crosshair, then **Set XY zero here** and **Set zero Z**.
+5. Jog the tip onto the substrate's alignment marker with the arrow keys
+   (Page Up / Page Down for Z) and the camera crosshair. In **Alignment**,
+   enter the start offset (where the design's X0 Y0 lies relative to the
+   marker) and press **Zero from marker**. Set the Z zero with **Set zero Z**.
 6. **Run job**.
 
 ## Menus and toolbar
 
 | Menu | Entry | Shortcut | Action |
 | --- | --- | --- | --- |
+| File | Load file… | Ctrl+L | Load a file from a researcher folder on the microplotter or from this computer |
 | File | Open G-code… | Ctrl+O | Open a G-code file from this computer as the program |
 | File | Open SVG… | Ctrl+Shift+O | Open an SVG design from this computer |
 | File | Convert SVG to G-code | | Convert the SVG, replacing the program |
@@ -73,9 +79,11 @@ the G-code editor has focus, or a dialog or menu is open.
 
 | Control | Action |
 | --- | --- |
+| Change file… | Load another file to preview (from the microplotter or this computer) |
 | G-code, SVG toggles | Show the G-code preview, the SVG preview, or both side by side |
 | Stage | Stage size: 100, 150, 200 or 300 mm square, or Custom (set in the Export tab) |
 | Fit SVG to stage | Scale the SVG to fill the stage's active area (Export › Scaling: Fit to the active area) |
+| Resize handles | Show the design's box with corner handles: drag inside to move the design, drag a corner to resize it (proportions kept). Sets Export › Scaling *Physical size*, Align *Design bounding box*, Scale and Offset |
 | G-code is out of date, Convert | Shown when the SVG or settings changed after the program was converted |
 
 The **G-code preview** draws the program in stage coordinates (mm), X right
@@ -84,9 +92,12 @@ and Y up: draw moves solid in their group's colour, travel moves dashed. The
 conversion places it; its page outline is dashed blue. Both show the stage,
 a grid, the +X (red) and +Y (green) axes at the work origin, and, while a
 machine is connected, the head as a red circle. During a job, G-code moves
-already sent are solid and the rest faded. The line under the G-code editor's
-cursor is highlighted orange. Scrolling zooms, dragging pans, double-clicking
-fits. Below the centre panel are the program summary and the first warnings.
+already sent are solid and the rest faded. The moves of the line last clicked
+in the G-code editor are highlighted magenta, with a note at the top naming
+the line; clicking the preview or loading another file clears it. A purple
+cross-hair marks the alignment marker (work position −start offset) when a
+start offset is set. Scrolling zooms, dragging empty space pans,
+double-clicking fits. Below the centre panel are the program summary and the first warnings.
 
 ## G-code tab
 
@@ -147,17 +158,23 @@ changed.
 | | Connect / Disconnect | Open or close the connection |
 | | State | Controller state: Idle, Run, Hold, Jog, Alarm, Door… |
 | | X, Y, Z readout | Head position in work coordinates (mm) |
-| Job | Run job | Confirm, then send the program; it runs relative to the work origin |
-| | Stop | Stop the job (decelerate, then reset) and switch the dispenser off |
+| Job | Program, Load file… | The program a job sends; load another file first |
+| | Run job | Confirm, then send the program; it runs relative to the work origin |
+| | Stop | Stop the job (decelerate, then reset) and switch the piezo off |
 | | Pause, Resume | Feed hold; continue, also after a pause between groups |
 | | Progress bar | Lines acknowledged by the board |
 | Jog | Arrow pad, Z+, Z− | Move one step; ■ cancels a jog in progress |
 | | XY step, presets, Z step, Feed | Step sizes and jog speed |
+| Alignment | Start offset X, Y | Where the design's origin X0 Y0 lies relative to the alignment marker (mm); stored on the Pi. 0, 0 makes the marker the zero |
+| | Zero from marker | With the tip on the marker: work zero = marker + offset (the tip's position becomes −offset) |
+| | Go to marker | Move the tip back to the marker (work position −offset) to check the alignment |
+| | Go to start | Move to the work zero, where the job starts |
+| | Offset 0, 0 | Reset the start offset |
 | Position | X, Y, Z, Move to | Move to a position in work coordinates; empty fields keep their axis |
 | | Use current | Fill the fields with the current position |
 | | Go to XY zero, Set XY zero here | Move to X0 Y0; make the current position X0 Y0 |
 | | Set zero X, Y, Z, All | Make the current position zero on one axis or all |
-| Machine | Unlock ($X), Home ($H), Soft reset | Clear an alarm; home; stop at once with the dispenser off |
+| Machine | Unlock ($X), Home ($H), Soft reset | Clear an alarm; home; stop at once and switch the piezo off |
 | Console | Command line, Send | Send one G-code line or `$` command; replies appear in the log |
 
 Commands need a connected, idle machine; Stop, Pause, Resume and Soft reset
@@ -188,15 +205,18 @@ status bar.
 ## Files tab
 
 Files stored on the microplotter, in one folder per researcher
-(`/home/plotter/<name>`).
+(`/home/plotter/<name>`), with a sub-folder per project.
 
 | Control | Action |
 | --- | --- |
-| Folder, person icon | Choose a researcher folder; create a new one |
-| Upload from computer… | Copy files from this computer into the folder |
-| Save G-code here…, Save SVG here… | Store the current program or SVG under a chosen name |
+| Researcher, person icon | Choose a researcher folder; create a new one |
+| ↑, folder path | Go up; click a folder in the path to go back to it |
+| New folder | Create a project folder inside the folder shown |
+| Upload from computer… | Copy files from this computer into the folder shown |
+| Save G-code here…, Save SVG here… | Store the current program or SVG in the folder shown, under a chosen name |
 | Refresh | Reload the list |
-| Open (row) | Open a stored SVG as the design or G-code as the program |
+| Folder (row) | Click to open it; the bin deletes it when it is empty |
+| Load (row) | Load a stored SVG as the design or G-code as the program |
 | Download (row) | Save the file on this computer |
 | Delete (row) | Delete the file from the microplotter, after confirmation |
 

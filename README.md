@@ -29,14 +29,17 @@ hardware is listed in [TODO.md](TODO.md).
 
 | Path | Contents |
 | --- | --- |
-| `src/clientSide/gcode/` | SVG to G-code (vpype), reading G-code, GRBL protocol, command-line tool |
-| `src/clientSide/machine/` | Motion controller interface, GRBL and Duet controllers, simulator |
-| `src/clientSide/piezo.py` | Piezo board (Pico) control |
+| `src/backend/` | Hardware backend: `Hardware` (motion + piezo + alignment) and its HTTP routes (`api.py`) |
+| `src/backend/machine/` | Motion controller interface, GRBL protocol, GRBL and Duet controllers, simulator |
+| `src/backend/piezo.py` | Piezo board (Pico) control |
+| `src/backend/alignment.py` | Start offset from an alignment marker to the work zero |
+| `src/clientSide/gcode/` | SVG to G-code (vpype), reading G-code, command-line tool |
 | `src/clientSide/client.py` | Python client for the web API |
 | `src/clientSide/camera.py` | Camera capture |
-| `src/clientSide/web/` | Flask web application |
+| `src/clientSide/web/` | Flask web application (page, design, files, camera) |
 | `src/clientSide/ui/` | Qt desktop application |
 | `firmware/pico-piezo/` | Pico firmware for the piezo board |
 | `deploy/` | Raspberry Pi setup and deployment |
 | `profiles/` | Machine profiles |
+| `examples/` | Test designs: `calibration.svg`, `test-pattern.svg` |
 | `docs/` | Documentation (mdBook) |

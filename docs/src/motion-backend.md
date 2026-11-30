@@ -7,18 +7,19 @@ when the two are extended or reconciled.
 ## Layers
 
 ```text
-browser ──HTTP──► web/api.py ──► machine/service.py ──► machine/base.py (Controller)
-                   (Flask)        MachineService         ├── machine/grbl.py  GrblController ──► gcode/grbl.py  Grbl ──► pyserial ──► Arduino
+browser ──HTTP──► backend/api.py ──► backend/hardware.py ──► machine/service.py ──► machine/base.py (Controller)
+                   (Flask)            Hardware               MachineService         ├── machine/grbl.py  GrblController ──► machine/grbl_protocol.py  Grbl ──► pyserial ──► Arduino
                                   one worker thread      │                                        (or machine/sim.py SimulatedGrbl)
                                                          └── machine/duet.py  DuetController ──► urllib (HTTP) ──► Duet 3
 ```
 
 | Layer | File | Responsibility |
 | --- | --- | --- |
-| HTTP API | `web/api.py` | Validates requests, calls `MachineService`, turns `MachineError` into HTTP 409 |
+| HTTP API | `backend/api.py` | Validates requests, calls `Hardware`, turns `MachineError` into HTTP 409 |
+| Hardware | `backend/hardware.py` | Owns the motion and piezo services and the alignment; operations involving both boards (stop, zero from a marker) |
 | Service | `machine/service.py` | Owns the connected `Controller`; runs blocking work on one worker thread; polls status; keeps the log and job progress |
 | Interface | `machine/base.py` | `Controller` (abstract methods), `MachineState`, `MachineError`, `JobCancelled` |
-| GRBL | `machine/grbl.py`, `gcode/grbl.py` | Command translation in `GrblController`; serial protocol, streaming and status parsing in `Grbl` |
+| GRBL | `machine/grbl.py`, `machine/grbl_protocol.py` | Command translation in `GrblController`; serial protocol, streaming and status parsing in `Grbl` |
 | Duet 3 | `machine/duet.py` | HTTP requests, job upload, object-model polling and command translation |
 | Simulator | `machine/sim.py` | A pretend GRBL serial port, used by `make dev` and the tests |
 
@@ -73,7 +74,7 @@ board's states onto these. `detail` keeps the board's own wording, `wpos` and
 
 ## GRBL implementation
 
-`gcode/grbl.py` contains the serial protocol (`Grbl`); `machine/grbl.py`
+`machine/grbl_protocol.py` contains the serial protocol (`Grbl`); `machine/grbl.py`
 adapts it to the interface (`GrblController`).
 
 **Connecting.** The port is opened at 115200 baud. Opening the port resets an

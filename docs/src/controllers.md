@@ -1,6 +1,6 @@
 # Motion controllers
 
-All motion boards are accessed through `clientSide.machine.Controller`. The
+All motion boards are accessed through `backend.machine.Controller`. The
 web application and the job logic use only this interface and the
 board-independent `MachineState`, so another board needs only a new subclass.
 
@@ -26,7 +26,7 @@ board-independent `MachineState`, so another board needs only a new subclass.
 | `pause()`, `resume()`, `jog_cancel()`, `emergency_stop()` | Real-time operations |
 
 Blocking methods are called from one worker thread
-(`clientSide.machine.service.MachineService`); the real-time operations may be
+(`backend.machine.service.MachineService`); the real-time operations may be
 called from any thread, also while `run_job` is running.
 
 `MachineState.state` is one of `disconnected`, `idle`, `run`, `hold`, `jog`,
@@ -93,7 +93,7 @@ them, is described in [Motion backend: GRBL and Duet 3](./motion-backend.md).
 
 ## GPIO
 
-`clientSide.machine.gpio.PanelIO` adds an optional stop button and status LED
+`backend.machine.gpio.PanelIO` adds an optional stop button and status LED
 through `gpiozero` (`pi-setup.sh --gpio`). Pins are BCM numbers set with
 `MICROPLOTTER_ESTOP_PIN` and `MICROPLOTTER_LED_PIN`.
 

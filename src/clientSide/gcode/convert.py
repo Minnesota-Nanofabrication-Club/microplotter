@@ -63,6 +63,9 @@ class Placement:
 
     ``x_mm = a * x_px + e`` and ``y_mm = d * y_px + f``; ``d`` is negative when
     Y is flipped. ``page`` is the SVG page size in pixels, if it has one.
+    ``bounds`` is the whole design's bounding box on the stage,
+    (min_x, min_y, max_x, max_y) in mm, or None for an empty design; the web
+    interface draws its resize handles on it.
     """
 
     a: float
@@ -70,10 +73,21 @@ class Placement:
     e: float
     f: float
     page: tuple[float, float] | None
+    bounds: tuple[float, float, float, float] | None = None
 
     def to_dict(self) -> dict:
         """JSON-ready data."""
-        return {"a": self.a, "d": self.d, "e": self.e, "f": self.f, "page": self.page}
+        return {"a": self.a, "d": self.d, "e": self.e, "f": self.f, "page": self.page, "bounds": self.bounds}
+
+    def with_bounds(self, px_bounds: tuple[float, float, float, float] | None) -> Placement:
+        """This placement with ``bounds`` set from a bounding box in pixels."""
+        if px_bounds is None:
+            return self
+        x0, y0, x1, y1 = px_bounds
+        xs = sorted((self.a * x0 + self.e, self.a * x1 + self.e))
+        ys = sorted((self.d * y0 + self.f, self.d * y1 + self.f))
+        self.bounds = (float(xs[0]), float(ys[0]), float(xs[1]), float(ys[1]))
+        return self
 
 
 @dataclass
@@ -169,6 +183,11 @@ def user_unit_px(svg: str) -> float:
 
 
 def placement(document: vp.Document, settings: PlotSettings) -> Placement:
+    """The transform from the document's pixels to stage millimetres for ``settings``, with the design's bounds."""
+    return _placement(document, settings).with_bounds(document.bounds())
+
+
+def _placement(document: vp.Document, settings: PlotSettings) -> Placement:
     """The transform from the document's pixels to stage millimetres for ``settings``."""
     bounds = document.bounds()
     page = document.page_size

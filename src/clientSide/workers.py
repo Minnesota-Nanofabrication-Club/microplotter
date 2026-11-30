@@ -10,7 +10,7 @@ import threading
 
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from clientSide.gcode.grbl import Grbl, GrblError, GrblStatus, StreamCancelled
+from backend.machine.grbl_protocol import Grbl, GrblError, GrblStatus, StreamCancelled
 
 
 class MachineWorker(QObject):

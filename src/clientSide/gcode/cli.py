@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 
 from clientSide.gcode.convert import PX_PER_MM, Conversion, convert_file, read_groups
-from clientSide.gcode.grbl import Grbl, GrblError, StreamCancelled, list_ports
+from backend.machine.grbl_protocol import Grbl, GrblError, StreamCancelled, list_ports
 from clientSide.gcode.settings import FLAVORS, GROUP_MODES, SCALE_MODES, SVG_UNITS, PlotSettings
 
 # Command-line options that map one-to-one to PlotSettings fields.

@@ -1,7 +1,9 @@
 """HTTP endpoints: the page itself (``pages``) and the JSON API under ``/api`` (``api``).
 
-Errors are returned as ``{"error": "message"}`` with a 4xx or 5xx status.
-The endpoints are listed in ``docs/src/web-api.md``.
+This module serves the design, the program, settings, camera and researcher
+files. The hardware routes (motion board, piezo board, alignment, stop) are in
+:mod:`backend.api`. Errors are returned as ``{"error": "message"}`` with a 4xx
+or 5xx status. The endpoints are listed in ``docs/src/web-api.md``.
 """
 
 from __future__ import annotations
@@ -10,53 +12,18 @@ from pathlib import Path
 
 from flask import Blueprint, Response, current_app, jsonify, render_template, request, stream_with_context
 
+from backend.api import body, call, error, hardware
 from clientSide.camera import list_sources
 from clientSide.gcode import PlotSettings
-from clientSide.gcode.grbl import list_ports
-from clientSide.machine import MachineError
-from clientSide.piezo import PiezoError
 from clientSide.web.files import FileError
 
 pages = Blueprint("pages", __name__)
 api = Blueprint("api", __name__)
 
-DEFAULT_FEED = 500.0
-
 
 def shared(name: str):
     """One of the objects created by :func:`clientSide.web.create_app`."""
     return current_app.extensions["microplotter"][name]
-
-
-def error(message: str, status: int = 400) -> tuple[Response, int]:
-    """A JSON error response."""
-    return jsonify(error=message), status
-
-
-def body() -> dict:
-    """The request's JSON object, or an empty dict."""
-    data = request.get_json(silent=True)
-    return data if isinstance(data, dict) else {}
-
-
-def number(data: dict, key: str, default: float | None = None) -> float | None:
-    """A numeric field of a request body; raises ``ValueError`` naming the field if it is not a number."""
-    value = data.get(key, default)
-    if value is None or value == "":
-        return default
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        raise ValueError(f"{key} must be a number") from None
-
-
-def call(fn, *args, **kwargs):
-    """Call a machine, piezo or file operation, turning its errors into 409 responses."""
-    try:
-        result = fn(*args, **kwargs)
-    except (MachineError, PiezoError, FileError, ValueError) as exc:
-        return error(str(exc), 409)
-    return jsonify(result if isinstance(result, (dict, list)) else {"ok": True})
 
 
 def design_response():
@@ -84,11 +51,12 @@ def health():
 
 @api.get("/state")
 def state():
-    """Everything the page polls for: machine, piezo, camera, design revision and new log entries."""
+    """Everything the page polls for: machine, piezo, alignment, camera, design revision and new log entries."""
     machine = shared("service")
     return jsonify(
         machine=machine.snapshot(),
         piezo=shared("piezo").snapshot(),
+        alignment=hardware().alignment.to_dict(),
         camera=shared("camera").info(),
         design_revision=shared("design").revision,
         log=machine.log_since(request.args.get("log", default=0, type=int)),
@@ -214,179 +182,13 @@ def load_profile(name: str):
     return design_response()
 
 
-@api.get("/ports")
-def ports():
-    """Serial ports on the Pi, with the udev aliases and the simulators."""
-    found = [{"device": device, "description": description} for device, description in list_ports()]
-    for alias, description in (("/dev/piezo", "Piezo board (Pico)"), ("/dev/grbl", "GRBL board")):
-        if Path(alias).exists():
-            found.insert(0, {"device": alias, "description": description})
-    found.append({"device": "sim", "description": "Simulator"})
-    return jsonify(found)
-
-
-@api.post("/connect")
-def connect():
-    """Connect to a GRBL or Duet board."""
-    data = body()
-    kind = data.get("kind", "grbl")
-    if kind == "grbl":
-        if not data.get("port"):
-            return error("Choose a serial port first")
-        try:
-            baud = int(data.get("baud", 115200))
-        except (TypeError, ValueError):
-            return error("Baud rate must be a number")
-        return call(shared("service").connect, "grbl", port=str(data["port"]), baud=baud)
-    if kind == "duet":
-        if not data.get("host"):
-            return error("Enter the Duet's address first")
-        return call(shared("service").connect, "duet", host=str(data["host"]), password=str(data.get("password", "")))
-    return error(f"Unknown board type {kind!r}")
-
-
-@api.post("/disconnect")
-def disconnect():
-    """Close the machine connection."""
-    return call(shared("service").disconnect)
-
-
-@api.post("/command")
-def command():
-    """Send one G-code line or ``$`` command."""
-    line = str(body().get("line", "")).strip()
-    if not line:
-        return error("Empty command")
-    return call(shared("service").command, line)
-
-
-@api.post("/jog")
-def jog():
-    """Relative move: ``{"dx", "dy", "dz", "feed"}`` in mm and mm/min; omitted axes do not move."""
-    data = body()
-    try:
-        dx, dy, dz = (number(data, key, 0.0) for key in ("dx", "dy", "dz"))
-        feed = number(data, "feed", DEFAULT_FEED)
-    except ValueError as exc:
-        return error(str(exc))
-    if feed <= 0:
-        return error("feed must be positive")
-    return call(shared("service").jog, dx, dy, dz, feed)
-
-
-@api.post("/move")
-def move():
-    """Absolute move in work coordinates: ``{"x", "y", "z", "feed"}``; omitted axes do not move."""
-    data = body()
-    try:
-        x, y, z = (number(data, key) for key in ("x", "y", "z"))
-        feed = number(data, "feed", DEFAULT_FEED)
-    except ValueError as exc:
-        return error(str(exc))
-    if x is None and y is None and z is None:
-        return error("give at least one of x, y, z")
-    if feed <= 0:
-        return error("feed must be positive")
-    return call(shared("service").move_to, x, y, z, feed)
-
-
-@api.post("/zero")
-def zero():
-    """Make the current position work zero: ``{"axes": "xyz"}`` (default ``"xy"``)."""
-    return call(shared("service").set_zero, str(body().get("axes", "xy")))
-
-
-@api.post("/action/<name>")
-def action(name: str):
-    """A named machine action (see :meth:`MachineService.action`)."""
-    return call(shared("service").action, name)
-
-
 @api.post("/job")
 def run_job():
     """Send the program to the machine."""
     design = shared("design")
     if not design.has_program:
         return error("Open an SVG or G-code file first", 409)
-    return call(shared("service").run_job, design.lines(), design.name or "program")
-
-
-@api.get("/piezo")
-def piezo_state():
-    """Piezo board connection and state."""
-    return jsonify(shared("piezo").snapshot())
-
-
-@api.post("/piezo/connect")
-def piezo_connect():
-    """Connect to the piezo board: ``{"port"}`` (``/dev/piezo``, or ``sim``); returns its state."""
-    port = str(body().get("port", "")).strip()
-    if not port:
-        return error("Choose the piezo board's port first")
-
-    def connect_and_report():
-        """Connect, then return the board state."""
-        shared("piezo").connect(port)
-        return shared("piezo").snapshot()
-
-    return call(connect_and_report)
-
-
-@api.post("/piezo/disconnect")
-def piezo_disconnect():
-    """Stop the output and disconnect the piezo board."""
-    return call(shared("piezo").disconnect)
-
-
-@api.post("/piezo/on")
-def piezo_on():
-    """Switch the piezo output on."""
-    return call(shared("piezo").on)
-
-
-@api.post("/piezo/off")
-def piezo_off():
-    """Switch the piezo output off."""
-    return call(shared("piezo").off)
-
-
-@api.post("/piezo/pulse")
-def piezo_pulse():
-    """Request output for ``{"ms"}`` whole milliseconds (1 to 60000)."""
-    try:
-        ms = number(body(), "ms")
-    except ValueError as exc:
-        return error(str(exc))
-    if ms is None:
-        return error("give the pulse length in ms")
-    return call(shared("piezo").pulse, ms)
-
-
-@api.put("/piezo")
-def piezo_configure():
-    """Set any of ``{"frequency", "amplitude", "mode"}`` (Hz, %, ``direct``/``loopback``/``external``)."""
-    data = body()
-    try:
-        frequency, amplitude = number(data, "frequency"), number(data, "amplitude")
-    except ValueError as exc:
-        return error(str(exc))
-    mode = data.get("mode")
-
-    def configure_and_report():
-        """Apply the settings, then return the board state."""
-        shared("piezo").configure(frequency, amplitude, mode)
-        return shared("piezo").snapshot()
-
-    return call(configure_and_report)
-
-
-@api.post("/piezo/command")
-def piezo_command():
-    """Send a raw firmware command: ``{"line"}``; returns ``{"reply"}``."""
-    line = str(body().get("line", "")).strip()
-    if not line:
-        return error("Empty command")
-    return call(lambda: {"reply": shared("piezo").command(line)})
+    return call(hardware().run_job, design.lines(), design.name or "program")
 
 
 @api.get("/camera/sources")
@@ -455,47 +257,19 @@ def add_user():
 
 @api.get("/files/<user>")
 def list_files(user: str):
-    """The files in a researcher folder."""
-    return call(shared("library").files, user)
+    """The sub-folders and files in a researcher folder; ``?folder=project/sub`` lists a sub-folder."""
+    return call(shared("library").files, user, request.args.get("folder", ""))
 
 
-@api.get("/files/<user>/<name>")
-def download_file(user: str, name: str):
-    """A stored file as a download."""
-    try:
-        data = shared("library").read(user, name)
-    except FileError as exc:
-        return error(str(exc), 404)
-    return Response(data, mimetype="application/octet-stream",
-                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
-
-
-@api.put("/files/<user>/<name>")
-def upload_file(user: str, name: str):
-    """Store the request body as a file; ``?overwrite=1`` replaces an existing file."""
-    overwrite = request.args.get("overwrite") == "1"
-    return call(shared("library").write, user, name, request.get_data(), overwrite=overwrite)
-
-
-@api.delete("/files/<user>/<name>")
-def delete_file(user: str, name: str):
-    """Delete a stored file."""
-    return call(shared("library").delete, user, name)
-
-
-@api.post("/files/<user>/<name>/open")
-def open_stored_file(user: str, name: str):
-    """Open a stored file as the SVG design or the program."""
-    try:
-        data = shared("library").read(user, name)
-    except FileError as exc:
-        return error(str(exc), 404)
-    return open_text(name, data, None)
+@api.post("/files/<user>/folders")
+def add_folder(user: str):
+    """Create a sub-folder: ``{"path": "project"}`` (parents are created too)."""
+    return call(shared("library").add_folder, user, str(body().get("path", "")))
 
 
 @api.post("/files/<user>/save")
 def save_to_library(user: str):
-    """Store the program or the SVG: ``{"what": "program"|"svg", "name", "overwrite"}``."""
+    """Store the program or the SVG: ``{"what": "program"|"svg", "name", "folder", "overwrite"}``."""
     data = body()
     design = shared("design")
     what = data.get("what", "program")
@@ -508,8 +282,44 @@ def save_to_library(user: str):
             return error("No program loaded", 409)
         content = design.program
     name = str(data.get("name", "")).strip()
-    result = call(shared("library").write, user, name, content.encode("utf-8"), overwrite=bool(data.get("overwrite")))
+    folder = str(data.get("folder", "")).strip().strip("/")
+    path = f"{folder}/{name}" if folder else name
+    result = call(shared("library").write, user, path, content.encode("utf-8"), overwrite=bool(data.get("overwrite")))
     if isinstance(result, tuple):
         return result
-    shared("service").message(f"Saved {name} to {user}'s files")
+    shared("service").message(f"Saved {path} to {user}'s files")
     return result
+
+
+@api.post("/files/<user>/<path:path>/open")
+def open_stored_file(user: str, path: str):
+    """Open a stored file as the SVG design or the program."""
+    try:
+        data = shared("library").read(user, path)
+    except FileError as exc:
+        return error(str(exc), 404)
+    return open_text(Path(path).name, data, None)
+
+
+@api.get("/files/<user>/<path:path>")
+def download_file(user: str, path: str):
+    """A stored file as a download."""
+    try:
+        data = shared("library").read(user, path)
+    except FileError as exc:
+        return error(str(exc), 404)
+    return Response(data, mimetype="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{Path(path).name}"'})
+
+
+@api.put("/files/<user>/<path:path>")
+def upload_file(user: str, path: str):
+    """Store the request body as a file (its folder is created if needed); ``?overwrite=1`` replaces a file."""
+    overwrite = request.args.get("overwrite") == "1"
+    return call(shared("library").write, user, path, request.get_data(), overwrite=overwrite)
+
+
+@api.delete("/files/<user>/<path:path>")
+def delete_file(user: str, path: str):
+    """Delete a stored file or an empty sub-folder."""
+    return call(shared("library").delete, user, path)

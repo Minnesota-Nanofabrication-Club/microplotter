@@ -1,4 +1,34 @@
-{# Modal dialogs: run-job confirmation, profile chooser, message box, About, and the user guide. #}
+{# Modal dialogs: load file, run-job confirmation, profile chooser, message box, About, and the user guide. #}
+
+<div class="modal" id="open-dialog" tabindex="-1" aria-labelledby="open-title">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+    <div class="modal-content">
+      <div class="modal-header"><h2 class="modal-title" id="open-title">Load file</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="open-browser">
+        <div class="form-row" title="Researcher folder on the microplotter">
+          <label class="form-row-label" for="open-user">Researcher</label>
+          <select class="form-select form-select-sm" id="open-user" data-role="user"></select>
+        </div>
+        <div class="folder-bar">
+          <button class="btn btn-sm btn-outline-secondary" data-role="up" title="Go up to the parent folder"><i class="bi bi-arrow-up"></i></button>
+          <nav class="crumbs" data-role="crumbs" aria-label="Folder"></nav>
+        </div>
+        <table class="table table-sm table-hover file-table">
+          <thead><tr><th>Name</th><th class="text-end">Size</th><th>Modified</th><th></th></tr></thead>
+          <tbody data-role="list"></tbody>
+        </table>
+        <p class="hint mb-0">Click a folder to open it, and an SVG or G-code file to load it. An SVG is converted to G-code with the Export settings.</p>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <span class="small">From this computer:
+          <button class="btn btn-sm btn-outline-secondary" data-command="open-gcode"><i class="bi bi-file-earmark-code"></i> G-code…</button>
+          <button class="btn btn-sm btn-outline-secondary" data-command="open-svg"><i class="bi bi-file-earmark-image"></i> SVG…</button>
+        </span>
+        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div class="modal" id="confirm-dialog" tabindex="-1" aria-labelledby="confirm-title">
   <div class="modal-dialog modal-dialog-centered">

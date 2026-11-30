@@ -24,7 +24,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
-from clientSide.gcode.grbl import LINE_LIMIT, clean_line
+from backend.machine.grbl_protocol import LINE_LIMIT, clean_line
 
 RAPID_ESTIMATE_MM_MIN = 1000.0
 ARC_TOLERANCE_MM = 0.005
