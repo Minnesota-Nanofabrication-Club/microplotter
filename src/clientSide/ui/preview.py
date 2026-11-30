@@ -6,7 +6,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QWheelEvent
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView, QWidget
 
-from clientSide.gcode import PlotJob
+from clientSide.gcode import Conversion
 
 BED_FILL = QColor("#1b1f26")
 BED_EDGE = QColor("#3a414d")
@@ -38,7 +38,7 @@ class PreviewView(QGraphicsView):
         self.scale(1, -1)  # machine Y points up
         self.show_travel = True
         self._bed = QRectF(0, 0, 100, 100)
-        self._job: PlotJob | None = None
+        self._job: Conversion | None = None
         self._marker = None
         self.grid_step = 10.0
 
@@ -49,7 +49,7 @@ class PreviewView(QGraphicsView):
             self._bed = bed
             self._redraw(refit=True)
 
-    def set_job(self, job: PlotJob | None, refit: bool = False) -> None:
+    def set_job(self, job: Conversion | None, refit: bool = False) -> None:
         """Show a job (None to clear)."""
         self._job = job
         self._redraw(refit)
@@ -145,7 +145,7 @@ class PreviewView(QGraphicsView):
         painter.drawText(vp.adjusted(10, 8, -10, -8), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom, label)
         painter.restore()
 
-    def _group_colors(self, job: PlotJob) -> dict[str, QColor]:
+    def _group_colors(self, job: Conversion) -> dict[str, QColor]:
         """A distinct, visible colour for each group."""
         background = BED_FILL
         colors: dict[str, QColor] = {}

@@ -1,50 +1,53 @@
 {# Help › User guide. Section ids are used by the Help menu to jump to a section. #}
-<p>Hover over any button or field to see a short description of it. The full documentation is in the project's docs site.</p>
+<p>Hover over any button or field to see a short description of it. The full documentation is on the project's docs site.</p>
 
 <h3 id="guide-quick">Quick start</h3>
 <ol>
-  <li><b>File › Open…</b> (Ctrl+O) and choose an SVG design or a G-code file, or drop a file on the centre panel.
-    An SVG is converted to G-code with the Export settings; a G-code file is used as it is.</li>
-  <li>Check the toolpath in <b>Preview</b>, and the program in the <b>G-code</b> tab, where it can be edited.</li>
+  <li><b>Open SVG</b> or <b>Open G-code</b> (toolbar), or open a stored file from the <b>Files</b> tab. An SVG is
+    converted to G-code with the Export settings; <b>Convert to G-code</b> converts it again at any time.</li>
+  <li>In <b>Preview</b>, choose the <b>Stage</b> size and compare the <b>G-code</b> and <b>SVG</b> previews side by
+    side. Adjust size and placement in the Export tab, or click <b>Fit SVG to stage</b>.</li>
   <li>On the <b>Machine</b> tab, choose the serial port and click <b>Connect</b>; click <b>Home</b>, or <b>Unlock</b>
     if the machine has no limit switches.</li>
-  <li>On the <b>Piezo</b> tab, connect the piezo board, set the frequency and amplitude, and test with <b>Pulse</b>.</li>
+  <li>On the <b>Piezo</b> tab, connect, set frequency and amplitude, test with <b>Pulse</b> in direct mode, then
+    select external mode and click <b>On</b> so the G-code switches the piezo during the job.</li>
   <li>Move the head with the arrow keys (Page Up / Page Down for Z) while watching the camera, then click
     <b>Set XY zero here</b>, and <b>Set zero Z</b> at the substrate.</li>
   <li>Click <b>Run job</b>.</li>
 </ol>
 
-<h3 id="guide-preview">Preview and G-code</h3>
-<p>The preview draws the G-code in machine coordinates (mm), X to the right and Y up. Draw moves are solid, one colour
-per group; travel moves are dashed. The red and green lines are the +X and +Y axes at the work origin. While connected,
-a red circle marks the head; during a job, moves already sent are solid and the rest faded. Scroll to zoom, drag to
-pan, double-click or Ctrl+0 to fit.</p>
-<p>The <b>G-code</b> tab edits the program; the preview follows 0.4 s after typing stops, and the line under the
-cursor is highlighted orange in the preview. Underlined lines have warnings (hover for the message). Edits to a
-program generated from an SVG mark it <i>edited</i>; <b>Regenerate from SVG</b> or changing an Export setting
-discards them after asking.</p>
+<h3 id="guide-preview">Previews and G-code</h3>
+<p>The G-code preview draws the program in stage coordinates (mm), X right and Y up: draw moves solid in their group's
+colour, travel moves dashed. The SVG preview draws the original SVG where the conversion places it. Red and green
+lines mark +X and +Y at the work origin; a red circle marks the head while connected. During a job, moves already
+sent are solid and the rest faded. Scroll to zoom, drag to pan, double-click or Ctrl+0 to fit.</p>
+<p>The <b>G-code</b> tab edits the program; the previews follow 0.4 s after typing stops, and the line under the
+cursor is highlighted orange. Underlined lines have warnings. A converted program follows the Export settings until
+it is edited; after that, changes show <i>G-code is out of date</i> with a <b>Convert</b> button.</p>
 
 <h3 id="guide-export">Export tab</h3>
-<p>Settings for converting an SVG: the G-code that switches the piezo, speeds, size and placement on the bed, and
-which layers or colours to plot. For a program opened as G-code only the bed size applies (it is drawn in the
-preview). <b>Save G-code…</b> (Ctrl+E) downloads the program.</p>
+<p>Settings for converting an SVG: the controller the G-code is for (GRBL or Duet 3), the commands that switch the
+piezo, speeds, SVG units, size and placement on the stage, and which layers or colours to plot.</p>
 
 <h3 id="guide-machine">Machine tab</h3>
 <ul>
   <li><b>Connection</b>: <code>/dev/grbl</code> is the Arduino and <code>sim</code> a simulated machine; GRBL uses
     115200 baud. The readout shows X, Y and Z in work coordinates.</li>
   <li><b>Job</b>: Run job, Stop (switches the piezo off), Pause and Resume (also after an M0 between groups).</li>
-  <li><b>Jog</b>: the pad moves one XY step, Z+ / Z− one Z step; the square cancels a jog. Choose the steps and feed below.</li>
+  <li><b>Jog</b>: the pad moves one XY step, Z+ / Z− one Z step; the square cancels a jog.</li>
   <li><b>Position</b>: move to typed X, Y, Z coordinates, go to X0 Y0, and set the work zero on any axis.</li>
-  <li><b>Machine</b>: Unlock ($X), Home ($H) and Soft reset (stops everything and switches the piezo off).</li>
-  <li><b>Console</b>: send one G-code line or <code>$</code> command, e.g. <code>$$</code>.</li>
+  <li><b>Machine</b>: Unlock ($X), Home ($H) and Soft reset. <b>Console</b>: one G-code line or <code>$</code> command.</li>
 </ul>
 
 <h3 id="guide-piezo">Piezo tab</h3>
-<p>Controls the Pico on the piezo amplifier board (<code>/dev/piezo</code>, or <code>sim</code>). <b>On</b>,
-<b>Off</b> and <b>Pulse</b> switch the output by hand. <b>Frequency</b> and <b>Amplitude</b> set the sine drive and
-are sent with <b>Apply waveform</b>. <b>Follow the GRBL trigger</b> lets the GRBL board's dispenser output switch the
-amplifier, so the program's on/off commands control the piezo in step with motion during a job.</p>
+<p>Controls the Pico on the piezo board (<code>/dev/piezo</code>, or <code>sim</code>). <b>On</b>, <b>Off</b> and
+<b>Pulse</b> switch the output; <b>Frequency</b> (10 kHz–1 MHz) and <b>Amplitude</b> are sent with <b>Apply
+waveform</b>. <b>Mode</b>: Direct switches by software; Loopback drives the trigger from the Pico; External lets the
+GRBL output (or a switch) on J5 switch the amplifier after <b>On</b>. A rejected command stops the output.</p>
+
+<h3 id="guide-files">Files tab</h3>
+<p>Files on the microplotter, one folder per researcher. Upload files from this computer, store the current G-code or
+SVG, and open, download or delete stored files.</p>
 
 <h3 id="guide-camera">Camera</h3>
 <p>Choose a camera attached to the Pi, the test pattern, or <i>Network stream (URL)</i>, then click <b>Start</b>.
@@ -55,9 +58,10 @@ The crosshair marks the image centre; <b>Snapshot…</b> downloads the current f
   <tr><td><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd></td><td>Jog Y+, Y−, X−, X+ by one XY step</td></tr>
   <tr><td><kbd>Page Up</kbd> <kbd>Page Down</kbd></td><td>Jog Z+, Z− by one Z step</td></tr>
   <tr><td><kbd>Esc</kbd></td><td>Cancel the current jog</td></tr>
-  <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open an SVG or G-code file</td></tr>
-  <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Save the G-code</td></tr>
-  <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Fit preview</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td>Open G-code</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td>Open SVG</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Download the G-code</td></tr>
+  <tr><td><kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>Fit previews</td></tr>
   <tr><td><kbd>Alt</kbd>+<kbd>1</kbd>, <kbd>Alt</kbd>+<kbd>2</kbd></td><td>Preview, G-code editor</td></tr>
   <tr><td><kbd>F1</kbd></td><td>This guide</td></tr>
 </table>

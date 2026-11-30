@@ -4,7 +4,7 @@
     microplotter-gcode layers design.svg
     microplotter-gcode ports
     microplotter-gcode send design.gcode --port /dev/ttyUSB0
-    microplotter-gcode plot design.svg --port /dev/ttyUSB0   # export + send
+    microplotter-gcode plot design.svg --port /dev/ttyUSB0
 
 Settings come from the built-in defaults, then ``--profile`` (TOML with
 :class:`PlotSettings` field names), then any options given on the command line.
@@ -17,9 +17,9 @@ import sys
 import threading
 from pathlib import Path
 
-from clientSide.gcode.generate import GROUP_MODES, SCALE_MODES, PlotJob, PlotSettings, svg_to_gcode
+from clientSide.gcode.convert import PX_PER_MM, Conversion, convert_file, read_groups
 from clientSide.gcode.grbl import Grbl, GrblError, StreamCancelled, list_ports
-from clientSide.gcode.svg import SvgError, load_svg
+from clientSide.gcode.settings import FLAVORS, GROUP_MODES, SCALE_MODES, SVG_UNITS, PlotSettings
 
 # Command-line options that map one-to-one to PlotSettings fields.
 _SETTING_OPTIONS = {
@@ -36,6 +36,8 @@ _SETTING_OPTIONS = {
     "tolerance": "tolerance",
     "group_by": "group_by",
     "decimals": "decimals",
+    "flavor": "flavor",
+    "svg_unit": "svg_unit",
 }
 
 
@@ -43,6 +45,8 @@ def _add_settings_args(p: argparse.ArgumentParser) -> None:
     """Add the options that override plot settings."""
     g = p.add_argument_group("plot settings (override the profile)")
     g.add_argument("--profile", type=Path, help="TOML file of PlotSettings values")
+    g.add_argument("--flavor", choices=FLAVORS, help="G-code dialect: grbl or duet")
+    g.add_argument("--svg-unit", choices=SVG_UNITS, help="auto: units as declared; mm: one SVG unit is one millimetre")
     g.add_argument("--feed", type=float, help="drawing feed rate, mm/min")
     g.add_argument("--travel", type=float, help="travel feed rate, mm/min (default: G0 rapids)")
     g.add_argument("--tool-on", help="G-code that switches the piezo on, e.g. 'M3 S1000' or 'M8'")
@@ -93,10 +97,10 @@ def _settings_from_args(args: argparse.Namespace) -> PlotSettings:
     return settings
 
 
-def _export(args: argparse.Namespace) -> PlotJob:
-    """Build the job for the SVG named on the command line."""
+def _export(args: argparse.Namespace) -> Conversion:
+    """Convert the SVG named on the command line."""
     settings = _settings_from_args(args)
-    job = svg_to_gcode(args.svg, settings)
+    job = convert_file(args.svg, settings)
     for w in job.warnings:
         print(f"warning: {w}", file=sys.stderr)
     print(job.summary(), file=sys.stderr)
@@ -117,22 +121,15 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 def cmd_layers(args: argparse.Namespace) -> int:
     """``layers``: print the page size and the design's layers and colours with path counts and lengths."""
-    doc = load_svg(args.svg)
-    w = f"{doc.width_mm:.2f}" if doc.width_mm else "?"
-    h = f"{doc.height_mm:.2f}" if doc.height_mm else "?"
-    print(f"page: {w} × {h} mm")
+    svg = args.svg.read_text(encoding="utf-8")
     for by in ("layer", "color"):
+        document = read_groups(svg, PlotSettings(group_by=by), PX_PER_MM * 0.05)
+        if by == "layer":
+            page = document.page_size
+            print(f"page: {page[0] / PX_PER_MM:.2f} × {page[1] / PX_PER_MM:.2f} mm" if page else "page: ?")
         print(f"\nby {by}:")
-        counts: dict[str, int] = {}
-        lengths: dict[str, float] = {}
-        for pl in doc.polylines:
-            key = pl.layer if by == "layer" else pl.color
-            counts[key] = counts.get(key, 0) + 1
-            lengths[key] = lengths.get(key, 0.0) + pl.length()
-        for key in counts:
-            print(f"  {key:<24} {counts[key]:>6} paths  {lengths[key]:>10.1f} mm")
-    for warning in doc.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
+        for layer in document.layers.values():
+            print(f"  {str(layer.property('vp_name')):<24} {len(layer):>6} paths  {layer.length() / PX_PER_MM:>10.1f} mm")
     return 0
 
 
@@ -244,6 +241,6 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (SvgError, ValueError, OSError) as exc:
+    except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

@@ -3,9 +3,11 @@
 :func:`parse_program` interprets the subset of G-code the microplotter uses
 (``G0``–``G3``, ``G4``, ``G17``, ``G20``/``G21``, ``G90``/``G91``, ``G92``,
 ``M0``–``M9``) and returns the moves in machine coordinates. A move is a
-*draw* when it is a feed move (``G1``–``G3``) with the dispenser on, and a
-*travel* otherwise. The dispenser is considered on after ``M3``, ``M4``,
-``M7`` or ``M8`` and off after ``M5`` or ``M9``.
+*draw* when it is a feed move (``G1``–``G3``) in X or Y with the dispenser
+on, and a *travel* otherwise. The dispenser is considered on after ``M3``,
+``M4``, ``M7`` or ``M8`` and off after ``M5`` or ``M9``. Programs that never
+use these commands, such as pen-plotter programs that lower the pen with Z,
+count every feed move in X or Y as a draw.
 
 Every point records the source line that produced it and its *step*: the
 number of lines a GRBL stream has sent up to and including that line (blank
@@ -32,6 +34,7 @@ DEFAULT_GROUP = "program"
 
 _WORD = re.compile(r"([A-Z])([-+]?(?:\d+\.?\d*|\.\d+))")
 _GROUP_COMMENT = re.compile(r";\s*group:\s*(.+)$", re.IGNORECASE)
+_TOOL_COMMAND = re.compile(r"M0*[345789](?!\d)")
 
 
 @dataclass
@@ -131,6 +134,7 @@ def parse_program(text: str) -> Program:
     step = 0
     z_values: list[float] = []
     lines = text.splitlines()
+    uses_tool = any(_TOOL_COMMAND.search(clean_line(line).upper()) for line in lines)
 
     for number, raw in enumerate(lines, start=1):
         comment = _GROUP_COMMENT.search(raw)
@@ -213,7 +217,9 @@ def parse_program(text: str) -> Program:
         else:
             points = [(target[0], target[1])]
 
-        kind = "draw" if state.motion != 0 and state.tool_on else "travel"
+        moves_xy = target[0] != state.pos[0] or target[1] != state.pos[1]
+        dispensing = state.tool_on if uses_tool else True
+        kind = "draw" if state.motion != 0 and moves_xy and dispensing else "travel"
         length = 0.0
         previous = (state.pos[0], state.pos[1])
         for point in points:

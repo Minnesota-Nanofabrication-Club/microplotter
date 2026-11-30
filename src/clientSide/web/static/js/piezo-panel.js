@@ -28,12 +28,16 @@ export class PiezoPanel {
     if (!piezo.connected) {
       badge.dataset.state = "disconnected";
       badge.textContent = "Disconnected";
+    } else if (piezo.fault) {
+      badge.dataset.state = "alarm";
+      badge.textContent = "Fault";
     } else {
-      badge.dataset.state = piezo.on ? "run" : "idle";
-      badge.textContent = `${piezo.on ? "On" : "Off"}${piezo.trigger ? " · following trigger" : ""}`;
-      this.$("piezo-trigger").checked = piezo.trigger;
+      badge.dataset.state = piezo.on ? "run" : piezo.requested ? "hold" : "idle";
+      badge.textContent = piezo.on ? "On" : piezo.requested ? "Waiting for trigger" : "Off";
+      if (document.activeElement !== this.$("piezo-mode")) this.$("piezo-mode").value = piezo.mode;
     }
-    this.$("piezo-version").textContent = piezo.connected ? `${piezo.version} on ${piezo.port}` : "";
+    this.$("piezo-version").textContent = !piezo.connected ? ""
+      : piezo.fault ? piezo.fault : `${piezo.version} on ${piezo.port}, ${piezo.mode} mode`;
   }
 
   _fillWaveform(piezo) {
@@ -67,7 +71,7 @@ export class PiezoPanel {
       frequency: Number(this.$("piezo-frequency").value),
       amplitude: Number(this.$("piezo-amplitude").value),
     }));
-    this.$("piezo-trigger").addEventListener("change", (event) => attempt("PUT", "/api/piezo", { trigger: event.target.checked }));
+    this.$("piezo-mode").addEventListener("change", (event) => attempt("PUT", "/api/piezo", { mode: event.target.value }));
     this.$("piezo-console").addEventListener("submit", async (event) => {
       event.preventDefault();
       const input = this.$("piezo-console-input");

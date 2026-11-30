@@ -12,7 +12,7 @@
     <div class="form-row form-row-full">
       <button class="btn btn-primary btn-sm w-100" id="piezo-connect" title="Open or close the connection to the piezo board">Connect</button>
     </div>
-    <div class="form-row" title="Amplifier output reported by the board">
+    <div class="form-row" title="Amplifier enable commanded by the Pico; 'waiting for trigger' means output is requested but the trigger input is low">
       <span class="form-row-label">Output</span>
       <span><span class="state-badge" id="piezo-state" data-state="disconnected">Disconnected</span></span>
     </div>
@@ -22,13 +22,13 @@
   <fieldset class="group-box">
     <legend>Output</legend>
     <div class="button-grid">
-      <button class="btn btn-sm btn-outline-secondary" id="piezo-on" data-piezo title="Switch the amplifier output on until Off is pressed">On</button>
-      <button class="btn btn-sm btn-outline-secondary" id="piezo-off" data-piezo title="Switch the amplifier output off">Off</button>
+      <button class="btn btn-sm btn-outline-secondary" id="piezo-on" data-piezo title="Request continuous output; in external mode this allows the trigger to switch the amplifier">On</button>
+      <button class="btn btn-sm btn-outline-secondary" id="piezo-off" data-piezo title="Stop the output: amplifier disabled, DAC at zero">Off</button>
     </div>
-    <div class="form-row" title="Length of a single test pulse">
+    <div class="form-row" title="Length of a single burst, 1 to 60000 ms, timed from the amplifier enable">
       <label class="form-row-label" for="piezo-pulse-ms">Pulse</label>
       <div class="input-group input-group-sm">
-        <input class="form-control" type="number" id="piezo-pulse-ms" min="1" max="10000" step="1" data-decimals="0">
+        <input class="form-control" type="number" id="piezo-pulse-ms" min="1" max="60000" step="1" data-decimals="0">
         <span class="input-group-text">ms</span>
         <button class="btn btn-outline-secondary" id="piezo-pulse" data-piezo title="Switch the output on for the pulse length, then off">Pulse</button>
       </div>
@@ -37,10 +37,10 @@
 
   <fieldset class="group-box">
     <legend>Waveform</legend>
-    <div class="form-row" title="Frequency of the sine drive (AD9833), 1 Hz to 12.5 MHz">
+    <div class="form-row" title="Frequency of the sine drive (AD9833), 10 kHz to 1 MHz">
       <label class="form-row-label" for="piezo-frequency">Frequency</label>
       <div class="input-group input-group-sm">
-        <input class="form-control" type="number" id="piezo-frequency" min="1" max="12500000" step="100" data-decimals="0">
+        <input class="form-control" type="number" id="piezo-frequency" min="10000" max="1000000" step="1000" data-decimals="0">
         <span class="input-group-text">Hz</span>
       </div>
     </div>
@@ -51,11 +51,13 @@
         <span class="input-group-text">%</span>
       </div>
     </div>
-    <div class="form-row form-row-check" title="Let the trigger input (wired to the GRBL dispenser output) switch the amplifier, so the G-code's on/off commands control the piezo during a job">
-      <label class="form-check">
-        <input class="form-check-input" type="checkbox" id="piezo-trigger" data-piezo>
-        <span class="form-check-label">Follow the GRBL trigger during jobs</span>
-      </label>
+    <div class="form-row" title="What switches the amplifier once output is requested. Direct: the On/Off/Pulse commands. Loopback: the Pico's GP16 drives the trigger input and must read back. External: a switch or the GRBL dispenser output drives J5, so the G-code switches the piezo during a job (press On to allow it).">
+      <label class="form-row-label" for="piezo-mode">Mode</label>
+      <select class="form-select form-select-sm" id="piezo-mode" data-piezo>
+        <option value="direct">Direct (software)</option>
+        <option value="loopback">Loopback (GP16 → J5)</option>
+        <option value="external">External trigger (GRBL / switch)</option>
+      </select>
     </div>
     <div class="form-row form-row-full">
       <button class="btn btn-sm btn-outline-secondary w-100" id="piezo-apply" data-piezo title="Send the frequency and amplitude to the board">Apply waveform</button>
@@ -65,8 +67,8 @@
   <fieldset class="group-box">
     <legend>Console</legend>
     <form id="piezo-console" class="input-group input-group-sm" autocomplete="off">
-      <input class="form-control font-monospace" id="piezo-console-input" data-piezo placeholder="Command, e.g. STATUS"
-             title="Send a raw command to the Pico (PING, STATUS, ON, OFF, PULSE ms, FREQ Hz, AMP %, TRIGGER 1|0)" spellcheck="false">
+      <input class="form-control font-monospace" id="piezo-console-input" data-piezo placeholder="Command, e.g. status"
+             title="Send a firmware command: status, freq HZ, amp PERCENT, on, off, pulse MS, mode direct|loopback|external" spellcheck="false">
       <button class="btn btn-outline-secondary" data-piezo>Send</button>
     </form>
   </fieldset>

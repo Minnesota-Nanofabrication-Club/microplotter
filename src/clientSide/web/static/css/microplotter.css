@@ -122,8 +122,8 @@ body { font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-seri
 .spacer { flex: 1; }
 .editor-frame { flex: 1; min-height: 160px; border: 1px solid var(--mp-border-light); }
 .notice { margin: 8px 0 0; padding: 6px 8px; border: 1px solid #c9d6ef; background: #eef2fa; border-radius: 3px; font-size: 12px; }
-#preview { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
-#preview.panning { cursor: grabbing; }
+.preview-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.preview-frame canvas.panning { cursor: grabbing; }
 .summary, .warnings { margin: 0; padding: 6px 10px; font-size: 12px; }
 .summary { font-family: var(--mp-mono); }
 .warnings { color: #9a5b00; white-space: pre-line; padding-top: 0; }
@@ -342,3 +342,18 @@ body { font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-seri
   .preview-frame { min-height: 50vh; }
   .splitter { display: none; }
 }
+
+/* Previews, files ------------------------------------------------------------ */
+
+.preview-bar { display: flex; align-items: center; gap: 10px; padding-bottom: 4px; flex-wrap: wrap; }
+.stage-select { display: flex; align-items: center; gap: 6px; margin: 0; }
+.stage-select select { width: auto; }
+.stale-note { display: flex; align-items: center; gap: 6px; color: #7a5200; font-size: 12px; }
+.previews { flex: 1; min-height: 0; display: flex; gap: 6px; }
+.previews .preview-frame { flex: 1; min-width: 0; margin: 0; }
+.preview-frame figcaption { position: absolute; top: 4px; left: 8px; z-index: 1; font-size: 11px; color: var(--mp-muted); pointer-events: none; }
+.file-table { font-size: 12px; margin: 4px 0 0; }
+.file-table td { vertical-align: middle; }
+.file-table .file-name { max-width: 11rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-actions { white-space: nowrap; text-align: right; }
+.file-actions .btn { padding: 0 5px; }

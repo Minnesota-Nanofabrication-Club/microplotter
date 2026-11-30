@@ -7,7 +7,8 @@ Raspberry Pi 4 at the machine and is used through a web browser at
 `http://microplotter.local` or, over the Pi's Ethernet port, `http://10.42.0.1`.
 
 Documentation: <https://minnesota-nanofabrication-club.github.io/microplotter/>
-(source in `docs/`).
+(source in `docs/`). What is not implemented or not yet verified on the
+hardware is listed in [TODO.md](TODO.md).
 
 ## Commands
 
@@ -18,6 +19,8 @@ Documentation: <https://minnesota-nanofabrication-club.github.io/microplotter/>
 | `make docs` | Build and serve the documentation |
 | `make pi-setup` | Configure a freshly flashed Raspberry Pi |
 | `make deploy` | Test, then deploy the committed code to the Pi |
+| `make sync` | Copy the working tree to the Pi without committing (quick hardware tests) |
+| `make pico-pi` | Install the piezo firmware on the Pico connected to the Pi |
 | `make help` | List every target |
 | `uv run microplotter-gcode --help` | Command-line conversion and streaming |
 | `uv run --extra desktop microplotter` | Qt desktop application |
@@ -26,7 +29,7 @@ Documentation: <https://minnesota-nanofabrication-club.github.io/microplotter/>
 
 | Path | Contents |
 | --- | --- |
-| `src/clientSide/gcode/` | SVG parsing, G-code generation, GRBL protocol, command-line tool |
+| `src/clientSide/gcode/` | SVG to G-code (vpype), reading G-code, GRBL protocol, command-line tool |
 | `src/clientSide/machine/` | Motion controller interface, GRBL and Duet controllers, simulator |
 | `src/clientSide/piezo.py` | Piezo board (Pico) control |
 | `src/clientSide/client.py` | Python client for the web API |

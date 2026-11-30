@@ -26,27 +26,48 @@ resets immediately otherwise.
 
 | Method | Path | Body | Action |
 | --- | --- | --- | --- |
-| GET | `/api/piezo` | | `{"connected", "port", "version", "on", "frequency", "amplitude", "trigger"}` |
+| GET | `/api/piezo` | | `{"connected", "port", "version", "mode", "on", "requested", "trigger_high", "frequency", "amplitude", "pulse_ms", "fault"}` |
 | POST | `/api/piezo/connect` | `{"port"}` | Connect (`/dev/piezo`, or `sim`); returns the state |
-| POST | `/api/piezo/disconnect` | | Switch the output off and disconnect |
-| POST | `/api/piezo/on`, `/api/piezo/off` | | Switch the output |
-| POST | `/api/piezo/pulse` | `{"ms"}` | Output on for `ms` milliseconds |
-| PUT | `/api/piezo` | `{"frequency", "amplitude", "trigger"}` | Set any of Hz, %, trigger mode; returns the state |
-| POST | `/api/piezo/command` | `{"line"}` | Send a raw protocol command; returns `{"reply"}` |
+| POST | `/api/piezo/disconnect` | | Stop the output and disconnect |
+| POST | `/api/piezo/on`, `/api/piezo/off` | | Request output / stop it |
+| POST | `/api/piezo/pulse` | `{"ms"}` | Output for 1–60000 whole milliseconds |
+| PUT | `/api/piezo` | `{"frequency", "amplitude", "mode"}` | Set any of Hz (10 000–1 000 000), % and `direct`/`loopback`/`external`; returns the state |
+| POST | `/api/piezo/command` | `{"line"}` | Send a firmware command; returns `{"reply"}` |
+
+`on` is whether the amplifier is enabled now; `requested` whether output was
+requested (in external mode it waits for the trigger).
 
 ## Program and design
 
 | Method | Path | Body | Response |
 | --- | --- | --- | --- |
-| GET | `/api/design` | | Source, settings, SVG groups and colours, and the parsed program |
-| POST | `/api/design?name=<file>` | File contents | Open an SVG (converted) or G-code file |
+| GET | `/api/design` | | Program source and state, settings, the SVG's groups, colours, warnings and placement, and the parsed program |
+| POST | `/api/design?name=<file>&kind=svg\|gcode` | File contents | Open an SVG design or a G-code program (`kind` optional: detected from the name and content) |
+| POST | `/api/convert` | | Convert the SVG with the current settings, replacing the program |
 | GET | `/api/program` | | Program text |
 | PUT | `/api/program` | Program text | Replace the program; returns the design |
-| POST | `/api/program/regenerate` | | Rebuild the program from the SVG |
 | GET | `/api/program.gcode` | | Program as a file download |
-| PUT | `/api/settings` | Object of `PlotSettings` fields | Change settings (an SVG design is regenerated) |
+| GET | `/api/svg` | | The SVG sized for the preview (`width`/`height` set to its page size in pixels) |
+| GET | `/api/design.svg` | | The original SVG as a file download |
+| PUT | `/api/settings` | Object of `PlotSettings` fields | Change settings; an unedited conversion is updated, an edited or opened program is marked stale |
 | GET | `/api/profiles` | | Profile names |
 | POST | `/api/profiles/<name>` | | Load a profile into the settings |
+
+## Files on the microplotter
+
+| Method | Path | Body | Action |
+| --- | --- | --- | --- |
+| GET | `/api/users` | | Researcher folder names |
+| POST | `/api/users` | `{"name"}` | Create a researcher folder; returns `{"users"}` |
+| GET | `/api/files/<user>` | | `[{"name", "size", "modified", "kind"}]`, kind `svg`, `gcode` or `other` |
+| GET | `/api/files/<user>/<name>` | | Download a file |
+| PUT | `/api/files/<user>/<name>?overwrite=1` | File contents | Store a file (`overwrite=1` replaces an existing one) |
+| DELETE | `/api/files/<user>/<name>` | | Delete a file |
+| POST | `/api/files/<user>/<name>/open` | | Open a stored file as the SVG or the program; returns the design |
+| POST | `/api/files/<user>/save` | `{"what": "program"\|"svg", "name", "overwrite"}` | Store the current program or SVG |
+
+Folders are `$MICROPLOTTER_FILES/<user>` (on the Pi `/home/plotter/<user>`)
+and are recognised by the marker file `.microplotter-files`.
 
 ## State, ports and camera
 
@@ -72,8 +93,9 @@ resets immediately otherwise.
     "status": {"state": "idle", "detail": "Idle", "wpos": [10.0, 5.0, 0.0], "mpos": [10.0, 5.0, 0.0]},
     "job": {"name": "design.svg", "done": 120, "total": 480, "running": true, "result": null}
   },
-  "piezo": {"connected": true, "port": "/dev/piezo", "version": "microplotter-piezo 1", "on": false,
-            "frequency": 100000.0, "amplitude": 40.0, "trigger": true},
+  "piezo": {"connected": true, "port": "/dev/piezo", "version": "Piezo Rev C controller (Pico H)", "mode": "external",
+            "on": false, "requested": true, "trigger_high": false, "frequency": 440000.0, "amplitude": 5.0,
+            "pulse_ms": null, "fault": null},
   "camera": {"source": "rpicam:0", "width": 1280, "height": 720, "fps": 20, "running": true, "viewers": 1, "error": ""},
   "design_revision": 7,
   "log": [{"id": 42, "t": 1764430000.0, "level": "info", "text": "Connected: Grbl 1.1h"}]
@@ -83,16 +105,20 @@ resets immediately otherwise.
 Log levels are `info`, `warn`, `error`, `command` and `machine`. The design
 revision increases with every change to the program or settings.
 
-The parsed program in `GET /api/design` lists paths in machine millimetres.
+`svg` is null when no SVG is loaded; its `placement` maps SVG pixels to stage
+millimetres (`x_mm = a·x + e`, `y_mm = d·y + f`). `stale` is true when the
+SVG or the settings changed after the program was converted. The parsed
+program lists paths in machine millimetres.
 `lines` and `steps` run parallel to the points: the source line of each point
 and the number of lines sent to the machine up to that line, which job
 progress (`job.done`) is compared with.
 
 ```json
 {
-  "revision": 7, "name": "design.svg", "source": "svg", "edited": false,
-  "settings": {"feed_rate": 200.0, "...": "..."},
-  "groups": ["outline", "circle"], "colors": {"outline": "#000000"}, "svg_warnings": [], "error": null,
+  "revision": 7, "name": "design.gcode", "source": "svg", "edited": false, "stale": false,
+  "settings": {"flavor": "grbl", "feed_rate": 200.0, "...": "..."},
+  "svg": {"name": "design.svg", "groups": ["outline", "circle"], "colors": {"outline": "#000000"}, "warnings": [],
+          "placement": {"a": 0.2646, "d": -0.2646, "e": 0.0, "f": 20.0, "page": [75.59, 75.59]}},
   "program": {
     "summary": "6 paths in 2 group(s); …", "groups": ["outline", "circle"],
     "bounds": [2.0, 2.0, 18.0, 18.0], "z_range": null,
@@ -118,7 +144,7 @@ plotter.move(x=10, y=10, z=0)          # waits until the machine is idle
 plotter.jog(dz=-0.2)
 plotter.zero("z")
 plotter.piezo_connect("/dev/piezo")
-plotter.piezo_set(frequency=100_000, amplitude=40)
+plotter.piezo_set(frequency=440_000, amplitude=5, mode="direct")
 plotter.piezo_pulse(50)
 plotter.run(open("pattern.gcode").read())
 ```

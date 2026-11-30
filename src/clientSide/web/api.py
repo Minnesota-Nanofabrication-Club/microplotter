@@ -15,6 +15,7 @@ from clientSide.gcode import PlotSettings
 from clientSide.gcode.grbl import list_ports
 from clientSide.machine import MachineError
 from clientSide.piezo import PiezoError
+from clientSide.web.files import FileError
 
 pages = Blueprint("pages", __name__)
 api = Blueprint("api", __name__)
@@ -50,12 +51,12 @@ def number(data: dict, key: str, default: float | None = None) -> float | None:
 
 
 def call(fn, *args, **kwargs):
-    """Call a machine or piezo operation, turning its errors into 409 responses."""
+    """Call a machine, piezo or file operation, turning its errors into 409 responses."""
     try:
         result = fn(*args, **kwargs)
-    except (MachineError, PiezoError, ValueError) as exc:
+    except (MachineError, PiezoError, FileError, ValueError) as exc:
         return error(str(exc), 409)
-    return jsonify(result if isinstance(result, dict) else {"ok": True})
+    return jsonify(result if isinstance(result, (dict, list)) else {"ok": True})
 
 
 def design_response():
@@ -100,17 +101,58 @@ def get_design():
     return design_response()
 
 
-@api.post("/design")
-def open_file():
-    """Open an SVG (converted to G-code) or a G-code file from the request body."""
-    name = Path(request.args.get("name", "design.svg")).name
+def open_text(name: str, data: bytes, kind: str | None):
+    """Open file contents as an SVG design or a G-code program; ``kind`` None detects it."""
+    design = shared("design")
     try:
-        text = request.get_data().decode("utf-8-sig")
-        shared("design").load(name, text)
+        text = data.decode("utf-8-sig")
+        if kind == "svg":
+            design.open_svg(name, text)
+        elif kind == "gcode":
+            design.open_gcode(name, text)
+        else:
+            design.open(name, text)
     except (UnicodeDecodeError, ValueError) as exc:
         return error(f"Cannot open {name}: {exc}")
     shared("service").message(f"Opened {name}")
     return design_response()
+
+
+@api.post("/design")
+def open_file():
+    """Open the request body as a file: ``?name=<file>&kind=svg|gcode`` (kind optional)."""
+    name = Path(request.args.get("name", "design.svg")).name
+    return open_text(name, request.get_data(), request.args.get("kind"))
+
+
+@api.post("/convert")
+def convert():
+    """Convert the SVG with the current settings, replacing the program."""
+    try:
+        shared("design").convert()
+    except ValueError as exc:
+        return error(str(exc), 409)
+    shared("service").message("Converted the SVG to G-code")
+    return design_response()
+
+
+@api.get("/svg")
+def get_svg():
+    """The SVG, sized so the placement transform positions it on the stage (for the preview)."""
+    svg = shared("design").svg_for_preview()
+    if svg is None:
+        return error("No SVG loaded", 404)
+    return Response(svg, mimetype="image/svg+xml", headers={"Cache-Control": "no-store"})
+
+
+@api.get("/design.svg")
+def download_svg():
+    """The original SVG as a file download."""
+    design = shared("design")
+    if design.svg is None:
+        return error("No SVG loaded", 404)
+    return Response(design.svg, mimetype="image/svg+xml",
+                    headers={"Content-Disposition": f'attachment; filename="{design.svg_name or "design.svg"}"'})
 
 
 @api.get("/program")
@@ -129,17 +171,6 @@ def put_program():
     return design_response()
 
 
-@api.post("/program/regenerate")
-def regenerate_program():
-    """Rebuild the program from the SVG, discarding hand edits."""
-    try:
-        shared("design").regenerate()
-    except ValueError as exc:
-        return error(str(exc), 409)
-    shared("service").message("Regenerated the G-code from the SVG")
-    return design_response()
-
-
 @api.get("/program.gcode")
 def download_program():
     """The program as a file download."""
@@ -154,7 +185,7 @@ def download_program():
 
 @api.put("/settings")
 def put_settings():
-    """Change plot settings; an SVG design is regenerated."""
+    """Change plot settings; an unedited conversion of the SVG is updated."""
     try:
         shared("design").update_settings(body())
     except (ValueError, TypeError) as exc:
@@ -288,7 +319,7 @@ def piezo_state():
 
 @api.post("/piezo/connect")
 def piezo_connect():
-    """Connect to the piezo board: ``{"port"}`` (``/dev/piezo``, or ``sim``)."""
+    """Connect to the piezo board: ``{"port"}`` (``/dev/piezo``, or ``sim``); returns its state."""
     port = str(body().get("port", "")).strip()
     if not port:
         return error("Choose the piezo board's port first")
@@ -303,7 +334,7 @@ def piezo_connect():
 
 @api.post("/piezo/disconnect")
 def piezo_disconnect():
-    """Switch the output off and disconnect the piezo board."""
+    """Stop the output and disconnect the piezo board."""
     return call(shared("piezo").disconnect)
 
 
@@ -321,7 +352,7 @@ def piezo_off():
 
 @api.post("/piezo/pulse")
 def piezo_pulse():
-    """Switch the output on for ``{"ms"}`` milliseconds."""
+    """Request output for ``{"ms"}`` whole milliseconds (1 to 60000)."""
     try:
         ms = number(body(), "ms")
     except ValueError as exc:
@@ -333,17 +364,17 @@ def piezo_pulse():
 
 @api.put("/piezo")
 def piezo_configure():
-    """Set any of ``{"frequency", "amplitude", "trigger"}`` (Hz, %, boolean)."""
+    """Set any of ``{"frequency", "amplitude", "mode"}`` (Hz, %, ``direct``/``loopback``/``external``)."""
     data = body()
     try:
         frequency, amplitude = number(data, "frequency"), number(data, "amplitude")
     except ValueError as exc:
         return error(str(exc))
-    trigger = data.get("trigger")
+    mode = data.get("mode")
 
     def configure_and_report():
         """Apply the settings, then return the board state."""
-        shared("piezo").configure(frequency, amplitude, None if trigger is None else bool(trigger))
+        shared("piezo").configure(frequency, amplitude, mode)
         return shared("piezo").snapshot()
 
     return call(configure_and_report)
@@ -351,7 +382,7 @@ def piezo_configure():
 
 @api.post("/piezo/command")
 def piezo_command():
-    """Send a raw command line to the piezo board: ``{"line"}``; returns ``{"reply"}``."""
+    """Send a raw firmware command: ``{"line"}``; returns ``{"reply"}``."""
     line = str(body().get("line", "")).strip()
     if not line:
         return error("Empty command")
@@ -401,3 +432,84 @@ def camera_snapshot():
     return Response(frame, mimetype="image/jpeg",
                     headers={"Cache-Control": "no-store",
                              "Content-Disposition": 'attachment; filename="snapshot.jpg"'})
+
+
+@api.get("/users")
+def users():
+    """Researcher folders on the microplotter."""
+    return jsonify(shared("library").users())
+
+
+@api.post("/users")
+def add_user():
+    """Create a researcher folder: ``{"name"}``."""
+    name = str(body().get("name", "")).strip()
+
+    def add_and_list():
+        """Create the folder, then return every researcher name."""
+        shared("library").add_user(name)
+        return {"users": shared("library").users()}
+
+    return call(add_and_list)
+
+
+@api.get("/files/<user>")
+def list_files(user: str):
+    """The files in a researcher folder."""
+    return call(shared("library").files, user)
+
+
+@api.get("/files/<user>/<name>")
+def download_file(user: str, name: str):
+    """A stored file as a download."""
+    try:
+        data = shared("library").read(user, name)
+    except FileError as exc:
+        return error(str(exc), 404)
+    return Response(data, mimetype="application/octet-stream",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@api.put("/files/<user>/<name>")
+def upload_file(user: str, name: str):
+    """Store the request body as a file; ``?overwrite=1`` replaces an existing file."""
+    overwrite = request.args.get("overwrite") == "1"
+    return call(shared("library").write, user, name, request.get_data(), overwrite=overwrite)
+
+
+@api.delete("/files/<user>/<name>")
+def delete_file(user: str, name: str):
+    """Delete a stored file."""
+    return call(shared("library").delete, user, name)
+
+
+@api.post("/files/<user>/<name>/open")
+def open_stored_file(user: str, name: str):
+    """Open a stored file as the SVG design or the program."""
+    try:
+        data = shared("library").read(user, name)
+    except FileError as exc:
+        return error(str(exc), 404)
+    return open_text(name, data, None)
+
+
+@api.post("/files/<user>/save")
+def save_to_library(user: str):
+    """Store the program or the SVG: ``{"what": "program"|"svg", "name", "overwrite"}``."""
+    data = body()
+    design = shared("design")
+    what = data.get("what", "program")
+    if what == "svg":
+        if design.svg is None:
+            return error("No SVG loaded", 409)
+        content = design.svg
+    else:
+        if not design.program.strip():
+            return error("No program loaded", 409)
+        content = design.program
+    name = str(data.get("name", "")).strip()
+    result = call(shared("library").write, user, name, content.encode("utf-8"), overwrite=bool(data.get("overwrite")))
+    if isinstance(result, tuple):
+        return result
+    shared("service").message(f"Saved {name} to {user}'s files")
+    return result

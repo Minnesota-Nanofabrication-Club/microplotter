@@ -1,13 +1,13 @@
 /**
- * Export tab: shows the plot settings and sends changes to the server.
+ * Export tab: shows the conversion settings and sends changes to the server.
  *
  * Changes are sent 150 ms after the last edit (as the desktop app's debounce
- * does), and the server's reply, which contains the regenerated program, is
- * passed to onDesign. The settings convert SVG designs; for a program opened
- * as G-code only the bed size (used by the preview) applies.
+ * does), and the server's reply is passed to onDesign. An unedited conversion
+ * is updated by the server; a program edited by hand or opened as G-code is
+ * kept and marked out of date until it is converted again.
  */
 
-import { attempt, confirmDialog, formatNumber, showStatus } from "./ui.js";
+import { attempt, formatNumber, showStatus } from "./ui.js";
 
 const PREVIEW_FIELDS = new Set(["bed_width", "bed_height"]);
 
@@ -48,7 +48,7 @@ export class ExportPanel {
     if (s.travel_rate === null && document.activeElement !== travel) travel.value = formatNumber(travel, 1000);
     this._syncPreset();
     this._updateEnabled();
-    this.groups = design.groups;
+    this.groups = design.svg?.groups ?? [];
     this.include = s.include;
     this._renderGroups();
   }
@@ -68,14 +68,6 @@ export class ExportPanel {
   async _send() {
     const changes = this.pending;
     this.pending = {};
-    if (this.design?.source === "svg" && this.design.edited) {
-      const proceed = await confirmDialog("Regenerate G-code",
-        "Changing this setting rebuilds the G-code from the SVG and discards the hand edits made in the G-code tab.\n\nContinue?");
-      if (!proceed) {
-        this.show(this.design);
-        return;
-      }
-    }
     const design = await attempt("PUT", "/api/settings", changes);
     this.onDesign(design ?? await attempt("GET", "/api/design"));
   }
@@ -128,12 +120,12 @@ export class ExportPanel {
   }
 
   _updateEnabled() {
-    const gcodeFile = this.design?.source === "gcode";
-    document.getElementById("export-notice").hidden = !gcodeFile;
+    const noSvg = !this.design?.svg;
+    document.getElementById("export-notice").hidden = !noSvg;
     for (const element of this.form.elements) {
-      if (element.name || element.id) element.disabled = gcodeFile && !PREVIEW_FIELDS.has(element.name);
+      if (element.name || element.id) element.disabled = noSvg && !PREVIEW_FIELDS.has(element.name);
     }
-    if (gcodeFile) return;
+    if (noSvg) return;
     const fit = this.field("scale_mode").value === "fit";
     this.field("align").disabled = fit;
     this.field("scale").disabled = fit;

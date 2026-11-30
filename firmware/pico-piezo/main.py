@@ -1,138 +1,148 @@
-"""MicroPython firmware for the Raspberry Pi Pico on the Piezo Rev C board.
+"""USB command console of the Piezo Rev C controller.
 
-Copy this file to the Pico as ``main.py`` (for example with ``mpremote cp
-main.py :main.py``). It reads one command per line from the USB serial port
-and answers ``OK ...`` or ``ERR ...``; the protocol is described in
-``src/clientSide/piezo.py``.
-
-Pins (Piezo Rev C, cable J1):
-
-====  ===================================================
-GP2   SPI0 SCK
-GP3   SPI0 MOSI
-GP5   AD9833 chip select (sine generator, 25 MHz clock)
-GP6   MCP4921 chip select (amplitude DAC)
-GP7   amplifier enable, high = on (pulled low on the board)
-GP8   trigger input, 3.3 V only (J5)
-====  ===================================================
-
-The output starts switched off with zero amplitude. With ``TRIGGER 1`` the
-amplifier follows the trigger input, which the GRBL board's dispenser output
-drives through a level shifter.
+Copy ``config.py``, ``piezo_driver.py`` and this file to the Pico. Each command
+is a line of text; ``help`` lists them. Every command except ``status`` and
+``help`` is acknowledged with ``OK <command>``; a rejected command prints
+``ERROR <message>; output stopped`` and stops the output.
 """
 
+import config
+from machine import Pin
+
+# Hold the amplifier off before anything else can fail.
+Pin(config.ENABLE_GPIO, Pin.OUT, value=0)
+
+import json
+import select
 import sys
-import time
+from time import sleep_ms
 
-from machine import SPI, Pin
+from piezo_driver import PiezoController
 
-VERSION = "1"
-MCLK_HZ = 25_000_000
-MAX_FREQUENCY = 12_500_000
-MAX_PULSE_MS = 10_000
+MAX_LINE = 120
 
-spi = SPI(0, baudrate=1_000_000, sck=Pin(2), mosi=Pin(3))
-dds_cs = Pin(5, Pin.OUT, value=1)
-dac_cs = Pin(6, Pin.OUT, value=1)
-enable = Pin(7, Pin.OUT, value=0)
-trigger = Pin(8, Pin.IN, Pin.PULL_DOWN)
-
-state = {"on": False, "freq": 100_000.0, "amp": 0.0, "trigger": False}
-
-
-def write_word(cs, word, polarity):
-    """Send a 16-bit word to one chip. The AD9833 needs SPI mode 2, the MCP4921 mode 0."""
-    spi.init(baudrate=1_000_000, polarity=polarity, phase=0)
-    cs(0)
-    spi.write(bytes((word >> 8, word & 0xFF)))
-    cs(1)
+HELP = """Commands, followed by Enter:
+  status              Print requested settings and commanded output state
+  freq HZ             Set sine frequency, e.g. freq 440000
+  amp PERCENT         Set DAC percentage 0..100, e.g. amp 5
+  on                  Request continuous output (or permit external trigger)
+  off                 Stop output and clear the run request
+  pulse MS            Request one timed burst, e.g. pulse 1000
+  mode loopback       GP16 drives J5; GP22 must read the trigger back
+  mode direct         Software controls output directly; J5 is optional
+  mode external       Switch/controller drives J5; GP16 is released
+  help                Print this list
+  quit                Stop and return to the MicroPython prompt
+Startup is OFF, amplitude 0, example frequency 440000 Hz, loopback mode.
+Amplitude is a DAC percentage. Measure piezo Vpp on your actual load.
+"""
 
 
-def set_frequency(hz):
-    """Program the AD9833 for a sine wave at ``hz``."""
-    word = round(hz * (1 << 28) / MCLK_HZ)
-    write_word(dds_cs, 0x2100, 1)                         # 28-bit writes, hold in reset
-    write_word(dds_cs, 0x4000 | (word & 0x3FFF), 1)       # FREQ0, low 14 bits
-    write_word(dds_cs, 0x4000 | ((word >> 14) & 0x3FFF), 1)  # FREQ0, high 14 bits
-    write_word(dds_cs, 0xC000, 1)                         # PHASE0 = 0
-    write_word(dds_cs, 0x2000, 1)                         # leave reset, sine output
-    state["freq"] = hz
+def execute(controller, line):
+    """Run one command line. Returns False for ``quit``; raises ValueError for invalid commands."""
+    words = line.strip().lower().split()
+    if not words:
+        return True
+    name = words[0]
+    if name == "help" and len(words) == 1:
+        print(HELP)
+        return True
+    if name == "status" and len(words) == 1:
+        print(json.dumps(controller.status()))
+        return True
+    if name == "quit" and len(words) == 1:
+        controller.stop()
+        print("OK stopped; returning to REPL")
+        return False
+    if name == "off" and len(words) == 1:
+        controller.stop()
+    elif name == "on" and len(words) == 1:
+        controller.start()
+    elif name == "freq" and len(words) == 2:
+        controller.set_frequency(float(words[1]))
+    elif name == "amp" and len(words) == 2:
+        controller.set_amplitude(float(words[1]))
+    elif name == "pulse" and len(words) == 2:
+        controller.start(int(words[1]))
+    elif name == "mode" and len(words) == 2:
+        controller.set_mode(words[1])
+    else:
+        raise ValueError("unknown command or wrong argument count; type help")
+    controller.service()
+    print("OK " + line.strip())
+    return True
 
 
-def set_amplitude(percent):
-    """Set the MCP4921 output, which scales the sine in the AD835 multiplier."""
-    code = round(4095 * percent / 100)
-    write_word(dac_cs, 0x3000 | code, 0)                  # DAC A, unbuffered, gain 1, active
-    state["amp"] = percent
-
-
-def set_output(on):
-    """Switch the amplifier."""
-    enable.value(1 if on else 0)
-    state["on"] = bool(on)
-
-
-def follow_trigger(pin):
-    """Trigger interrupt: mirror the input on the amplifier enable."""
-    if state["trigger"]:
-        set_output(pin.value())
-
-
-def execute(line):
-    """Run one command and return the reply line."""
-    name, _, argument = line.strip().upper().partition(" ")
+def run():
+    """Service the controller and read commands until ``quit``, Ctrl+C or the USB input closes."""
+    controller = None
     try:
-        if name == "PING":
-            return "OK microplotter-piezo " + VERSION
-        if name == "STATUS":
-            return "OK on={} freq={:g} amp={:g} trigger={}".format(
-                int(state["on"]), state["freq"], state["amp"], int(state["trigger"]))
-        if name == "ON":
-            set_output(True)
-            return "OK"
-        if name == "OFF":
-            set_output(False)
-            return "OK"
-        if name == "PULSE":
-            ms = float(argument)
-            if not 0 < ms <= MAX_PULSE_MS:
-                return "ERR pulse length out of range"
-            set_output(True)
-            time.sleep_ms(round(ms))
-            set_output(False)
-            return "OK"
-        if name == "FREQ":
-            hz = float(argument)
-            if not 1 <= hz <= MAX_FREQUENCY:
-                return "ERR frequency out of range"
-            set_frequency(hz)
-            return "OK"
-        if name == "AMP":
-            percent = float(argument)
-            if not 0 <= percent <= 100:
-                return "ERR amplitude out of range"
-            set_amplitude(percent)
-            return "OK"
-        if name == "TRIGGER":
-            state["trigger"] = argument.strip() == "1"
-            if state["trigger"]:
-                set_output(trigger.value())
-            return "OK"
-    except ValueError:
-        return "ERR bad number"
-    return "ERR unknown command " + name
+        controller = PiezoController()
+        poller = select.poll()
+        poller.register(sys.stdin, select.POLLIN)
+        line = ""
+        discard_line = False
+        print("Rev C Pico H ready. Output OFF. Type help and press Enter.")
+
+        while True:
+            controller.service()
+            # Read only the characters already available, so pulses end on time
+            # even while a command is half typed.
+            events = poller.poll(0)
+            if not events:
+                sleep_ms(config.POLL_INTERVAL_MS)
+                continue
+            flags = events[0][1]
+            if flags & (select.POLLHUP | select.POLLERR):
+                controller.stop()
+                print("USB input closed; output stopped")
+                break
+            if not flags & select.POLLIN:
+                continue
+            char = sys.stdin.read(1)
+            if not char:
+                controller.stop()
+                break
+            if char == "\x03":
+                raise KeyboardInterrupt
+            if char in ("\r", "\n"):
+                if discard_line:
+                    line = ""
+                    discard_line = False
+                    continue
+                command = line
+                line = ""
+                try:
+                    if not execute(controller, command):
+                        break
+                except (ValueError, OverflowError) as error:
+                    # A rejected command also stops the output, so mistakes are visible and safe.
+                    controller.stop()
+                    print("ERROR " + str(error) + "; output stopped")
+            elif char in ("\b", "\x7f"):
+                line = line[:-1]
+            elif not discard_line and 32 <= ord(char) < 127:
+                if len(line) >= MAX_LINE:
+                    controller.stop()
+                    print("ERROR command exceeds %d characters; output stopped" % MAX_LINE)
+                    line = ""
+                    discard_line = True
+                else:
+                    line += char
+    except KeyboardInterrupt:
+        Pin(config.ENABLE_GPIO, Pin.OUT, value=0)
+        print("Interrupted; stopping output")
+    finally:
+        # Drop ENABLE even if initialisation or an SPI transfer failed.
+        Pin(config.ENABLE_GPIO, Pin.OUT, value=0)
+        if controller is not None:
+            try:
+                controller.stop()
+            finally:
+                controller.switch.init(Pin.IN, pull=None)
+        else:
+            Pin(config.TRIGGER_OUTPUT_GPIO, Pin.IN)
 
 
-def main():
-    """Start with the output off, then answer commands forever."""
-    set_output(False)
-    set_amplitude(0)
-    set_frequency(state["freq"])
-    trigger.irq(follow_trigger, Pin.IRQ_RISING | Pin.IRQ_FALLING)
-    while True:
-        line = sys.stdin.readline()
-        if line.strip():
-            print(execute(line))
-
-
-main()
+if __name__ == "__main__":
+    run()

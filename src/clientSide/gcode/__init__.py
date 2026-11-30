@@ -1,32 +1,29 @@
-"""SVG → G-code export and GRBL streaming for the microplotter.
+"""G-code for the microplotter: converting SVG designs, reading programs, and talking to GRBL.
 
-Qt-free so it can be used from the CLI, scripts and tests as well as the GUI.
+    from clientSide.gcode import PlotSettings, convert_file
 
-    from clientSide.gcode import PlotSettings, svg_to_gcode
-    job = svg_to_gcode("design.svg", PlotSettings(feed_rate=150))
-    job.write("design.gcode")
+    conversion = convert_file("design.svg", PlotSettings(feed_rate=150, flavor="grbl"))
+    conversion.write("design.gcode")
+
+* :mod:`~clientSide.gcode.settings`: :class:`PlotSettings`
+* :mod:`~clientSide.gcode.convert`: SVG to G-code with vpype and vpype-gcode
+* :mod:`~clientSide.gcode.program`: reading G-code back into moves
+* :mod:`~clientSide.gcode.grbl`: the GRBL serial protocol
+* :mod:`~clientSide.gcode.cli`: the ``microplotter-gcode`` command
 """
 
-from clientSide.gcode.generate import (
-    PlotJob,
-    PlotSettings,
-    Toolpath,
-    build_job,
-    flatten_tolerance,
-    svg_to_gcode,
-)
-from clientSide.gcode.svg import Polyline, SvgDocument, SvgError, load_svg, parse_svg
+from clientSide.gcode.convert import Conversion, ConversionError, Placement, Toolpath, convert_file, convert_svg
+from clientSide.gcode.program import Program, parse_program
+from clientSide.gcode.settings import PlotSettings
 
 __all__ = [
-    "PlotJob",
+    "Conversion",
+    "ConversionError",
+    "Placement",
     "PlotSettings",
-    "Polyline",
-    "SvgDocument",
-    "SvgError",
+    "Program",
     "Toolpath",
-    "build_job",
-    "flatten_tolerance",
-    "load_svg",
-    "parse_svg",
-    "svg_to_gcode",
+    "convert_file",
+    "convert_svg",
+    "parse_program",
 ]

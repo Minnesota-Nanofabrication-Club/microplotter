@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from clientSide.gcode import PlotSettings, load_svg, build_job
+from clientSide.gcode import PlotSettings, convert_svg
 from clientSide.gcode.program import parse_program
 from pathlib import Path
 
@@ -48,12 +48,17 @@ def test_warnings_pauses_and_groups():
 
 
 def test_generated_program_round_trips():
-    job = build_job(load_svg(EXAMPLE), PlotSettings())
-    program = parse_program(job.text())
-    assert program.groups == job.groups
-    assert program.draw_length == pytest.approx(job.draw_length, rel=1e-4)  # coordinates are rounded to 3 decimals
-    assert len([p for p in program.paths if p.kind == "draw"]) <= len(job.toolpaths)
+    conversion = convert_svg(EXAMPLE.read_text(), PlotSettings())
+    program = parse_program(conversion.text())
+    assert program.groups == conversion.groups
+    assert program.draw_length == pytest.approx(conversion.program.draw_length)
     assert program.pauses
+
+
+def test_pen_plotter_program_without_tool_commands():
+    program = parse_program("G21\nG0 Z5\nG0 X10 Y10\nG1 Z0 F300\nG1 X40 Y10 F1000\nG1 X40 Y40\nG0 Z5\nG0 X0 Y0\n")
+    assert [p.kind for p in program.paths] == ["travel", "draw", "travel"]
+    assert program.draw_length == pytest.approx(60)
 
 
 def test_empty_program():

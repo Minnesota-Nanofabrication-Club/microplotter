@@ -7,7 +7,7 @@
     plotter.home()
     plotter.move(x=10, y=10, z=0)
     plotter.piezo_connect("/dev/piezo")
-    plotter.piezo_set(frequency=100_000, amplitude=40)
+    plotter.piezo_set(frequency=440_000, amplitude=5, mode="direct")
     plotter.piezo_pulse(50)
 
 Every method sends one request to the HTTP API (``docs/src/web-api.md``) and
@@ -131,18 +131,18 @@ class Microplotter:
         return self.request("POST", "/piezo/connect", {"port": port})
 
     def piezo_on(self) -> None:
-        """Switch the piezo output on."""
+        """Request piezo output (in external mode: allow the trigger to switch it)."""
         self.request("POST", "/piezo/on")
 
     def piezo_off(self) -> None:
-        """Switch the piezo output off."""
+        """Stop the piezo output."""
         self.request("POST", "/piezo/off")
 
     def piezo_pulse(self, ms: float) -> None:
-        """Switch the piezo output on for ``ms`` milliseconds."""
+        """Request piezo output for ``ms`` whole milliseconds."""
         self.request("POST", "/piezo/pulse", {"ms": ms})
 
     def piezo_set(self, frequency: float | None = None, amplitude: float | None = None,
-                  trigger: bool | None = None) -> dict:
-        """Set frequency (Hz), amplitude (%) and/or trigger mode; returns the new state."""
-        return self.request("PUT", "/piezo", {"frequency": frequency, "amplitude": amplitude, "trigger": trigger})
+                  mode: str | None = None) -> dict:
+        """Set frequency (Hz), amplitude (%) and/or mode (direct, loopback, external); returns the new state."""
+        return self.request("PUT", "/piezo", {"frequency": frequency, "amplitude": amplitude, "mode": mode})

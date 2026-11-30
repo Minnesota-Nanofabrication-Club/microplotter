@@ -8,9 +8,13 @@
     <div class="dropdown">
       <button class="menubar-item" data-bs-toggle="dropdown"><u>F</u>ile</button>
       <ul class="dropdown-menu">
-        {{ menu_item("open", "Open SVG or G-code…", "Ctrl+O", "folder2-open") }}
-        {{ menu_item("export", "Save G-code…", "Ctrl+E", "download") }}
-        {{ menu_item("regenerate", "Regenerate G-code from SVG", "", "arrow-repeat") }}
+        {{ menu_item("open-gcode", "Open G-code…", "Ctrl+O", "file-earmark-code") }}
+        {{ menu_item("open-svg", "Open SVG…", "Ctrl+Shift+O", "file-earmark-image") }}
+        {{ menu_item("convert", "Convert SVG to G-code", "", "arrow-repeat") }}
+        <li><hr class="dropdown-divider"></li>
+        {{ menu_item("export", "Download G-code", "Ctrl+E", "download") }}
+        {{ menu_item("export-svg", "Download SVG", "", "download") }}
+        {{ menu_item("show-files", "Files on the microplotter…", "", "folder") }}
         <li><hr class="dropdown-divider"></li>
         {{ menu_item("profile", "Load machine profile…", "", "sliders") }}
       </ul>
@@ -52,13 +56,17 @@
   </nav>
 
   <div class="toolbar" role="toolbar">
-    <button class="tool" data-command="open" title="Open an SVG design or a G-code file (Ctrl+O)"><i class="bi bi-folder2-open"></i> Open</button>
-    <button class="tool" data-command="export" title="Download the G-code program (Ctrl+E)"><i class="bi bi-download"></i> Save G-code</button>
+    <button class="tool" data-command="open-gcode" title="Open a G-code file from this computer as the program (Ctrl+O)"><i class="bi bi-file-earmark-code"></i> Open G-code</button>
+    <button class="tool" data-command="open-svg" title="Open an SVG design from this computer (Ctrl+Shift+O)"><i class="bi bi-file-earmark-image"></i> Open SVG</button>
+    <button class="tool" data-command="convert" title="Convert the SVG to G-code with the Export settings, replacing the program"><i class="bi bi-arrow-repeat"></i> Convert to G-code</button>
+    <span class="tool-separator"></span>
+    <button class="tool" data-command="export" title="Download the G-code program to this computer (Ctrl+E)"><i class="bi bi-download"></i> Download G-code</button>
     <span class="tool-separator"></span>
     <button class="tool" data-command="fit" title="Zoom the preview to show the whole bed (Ctrl+0)"><i class="bi bi-arrows-fullscreen"></i> Fit preview</button>
     <span class="tool-separator"></span>
     <button class="tool tool-stop" data-command="stop" title="Stop the job or reset the machine; switches the piezo off"><i class="bi bi-stop-fill"></i> Stop</button>
-    <input type="file" id="file-input" accept=".svg,image/svg+xml,.gcode,.gc,.g,.nc,.ngc,.tap,.txt" hidden>
+    <input type="file" id="gcode-input" accept=".gcode,.gc,.g,.nc,.ngc,.tap,.txt" hidden>
+    <input type="file" id="svg-input" accept=".svg,image/svg+xml" hidden>
   </div>
 
   <div class="workspace">
@@ -66,7 +74,7 @@
       <section class="preview-pane" id="drop-zone">
         <header class="preview-header">
           <h1>Microplotter</h1>
-          <span class="file-label" id="file-label">No program loaded — File › Open…</span>
+          <span class="file-label" id="file-label">No program loaded — Open G-code or Open SVG</span>
           <span class="source-badge" id="source-badge" hidden></span>
         </header>
         <ul class="nav nav-tabs view-tabs" role="tablist">
@@ -75,14 +83,36 @@
         </ul>
         <div class="tab-content view-content">
           <div class="tab-pane show active" id="view-preview">
-            <div class="preview-frame"><canvas id="preview"></canvas></div>
+            <div class="preview-bar">
+              <div class="btn-group btn-group-sm" role="group" aria-label="Previews">
+                <input type="checkbox" class="btn-check" id="show-gcode" checked>
+                <label class="btn btn-outline-secondary" for="show-gcode" title="Show the toolpath drawn from the G-code">G-code</label>
+                <input type="checkbox" class="btn-check" id="show-svg">
+                <label class="btn btn-outline-secondary" for="show-svg" title="Show the SVG as placed on the stage; with both selected the previews are side by side">SVG</label>
+              </div>
+              <label class="stage-select" title="Size of the stage's active area; used by the previews, fitting and the stage warning">Stage
+                <select class="form-select form-select-sm" id="stage-size">
+                  {% for w, h in stage_sizes %}<option value="{{ w }}x{{ h }}">{{ w }} × {{ h }} mm</option>{% endfor %}
+                  <option value="custom">Custom (Export tab)</option>
+                </select>
+              </label>
+              <button class="btn btn-sm btn-outline-secondary" id="fit-svg" title="Scale the SVG to fill the active area of the stage (Export › Scaling: Fit to the active area)"><i class="bi bi-aspect-ratio"></i> Fit SVG to stage</button>
+              <span class="spacer"></span>
+              <span class="stale-note" id="stale-note" hidden>G-code is out of date
+                <button class="btn btn-sm btn-warning" data-command="convert" title="Convert the SVG with the current settings, replacing the program">Convert</button></span>
+            </div>
+            <div class="previews" id="previews">
+              <figure class="preview-frame" id="gcode-frame"><figcaption>G-code</figcaption><canvas id="preview"></canvas></figure>
+              <figure class="preview-frame" id="svg-frame" hidden><figcaption>SVG</figcaption><canvas id="svg-preview"></canvas></figure>
+            </div>
           </div>
           <div class="tab-pane" id="view-editor">
             <div class="editor-bar">
               <span id="editor-status" class="editor-status">No program</span>
               <span class="spacer"></span>
-              <button class="btn btn-sm btn-outline-secondary" data-command="regenerate" id="editor-regenerate" title="Discard hand edits and rebuild the G-code from the SVG and the Export settings" hidden><i class="bi bi-arrow-repeat"></i> Regenerate from SVG</button>
-              <button class="btn btn-sm btn-outline-secondary" data-command="export" title="Download the G-code (Ctrl+E)"><i class="bi bi-download"></i> Save</button>
+              <button class="btn btn-sm btn-outline-secondary" data-command="convert" id="editor-convert" title="Replace the program with a fresh conversion of the SVG" hidden><i class="bi bi-arrow-repeat"></i> Convert SVG again</button>
+              <button class="btn btn-sm btn-outline-secondary" data-command="save-to-files" title="Store the program in a researcher folder on the microplotter"><i class="bi bi-folder-plus"></i> Save to files</button>
+              <button class="btn btn-sm btn-outline-secondary" data-command="export" title="Download the G-code to this computer (Ctrl+E)"><i class="bi bi-download"></i> Download</button>
             </div>
             <div class="editor-frame" id="editor"></div>
           </div>
@@ -98,12 +128,13 @@
           <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-export" type="button" title="How the SVG is turned into G-code">Export</button></li>
           <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-machine" type="button" title="Connect to the plotter, move the head and run jobs">Machine</button></li>
           <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-piezo" type="button" title="Connect to the piezo board and set the drive waveform">Piezo</button></li>
+          <li class="nav-item"><button class="nav-link" id="files-tab" data-bs-toggle="tab" data-bs-target="#tab-files" type="button" title="Files stored on the microplotter, one folder per researcher">Files</button></li>
         </ul>
         <div class="tab-content">
           <div class="tab-pane show active" id="tab-export">
             <div class="pane-scroll">{% include "_export_panel.html" %}</div>
             <div class="pane-footer">
-              <button class="btn btn-primary btn-sm w-100" data-command="export" id="export-button" title="Download the G-code program (Ctrl+E)">Save G-code…</button>
+              <button class="btn btn-primary btn-sm w-100" data-command="convert" id="export-button" title="Convert the SVG with these settings, replacing the program">Convert to G-code</button>
             </div>
           </div>
           <div class="tab-pane" id="tab-machine">
@@ -111,6 +142,9 @@
           </div>
           <div class="tab-pane" id="tab-piezo">
             <div class="pane-scroll">{% include "_piezo_panel.html" %}</div>
+          </div>
+          <div class="tab-pane" id="tab-files">
+            <div class="pane-scroll">{% include "_files_panel.html" %}</div>
           </div>
         </div>
       </section>

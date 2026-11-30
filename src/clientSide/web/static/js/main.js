@@ -6,12 +6,13 @@
 
 import { CameraDock } from "./camera-dock.js";
 import { ExportPanel } from "./export-panel.js";
+import { FilesPanel } from "./files-panel.js";
 import { GcodeEditor } from "./gcode-editor.js";
 import { dockVisible, initSplitters, restoreDocks, setDockVisible } from "./layout.js";
 import { MachinePanel } from "./machine-panel.js";
 import { PiezoPanel } from "./piezo-panel.js";
-import { Preview } from "./preview.js";
-import { appendLog, attempt, confirmDialog, messageBox, request, showStatus, typingInField } from "./ui.js";
+import { Preview, SvgPreview } from "./preview.js";
+import { appendLog, attempt, confirmDialog, messageBox, recall, remember, request, showStatus, typingInField } from "./ui.js";
 
 const POLL_MS = 250;
 const POLL_HIDDEN_MS = 2000;
@@ -22,11 +23,13 @@ let lastLogId = 0;
 let programRevision = -1;
 
 const preview = new Preview(document.getElementById("preview"));
+const svgPreview = new SvgPreview(document.getElementById("svg-preview"));
 const editor = new GcodeEditor(document.getElementById("editor"), saveProgram, (line) => preview.setHighlight(line));
 const exportPanel = new ExportPanel(showDesign, (group) => preview.colorOf(group));
 const machinePanel = new MachinePanel(() => design);
 const piezoPanel = new PiezoPanel();
 const camera = new CameraDock();
+const filesPanel = new FilesPanel(() => design, (next) => showDesign(next, true));
 
 /**
  * Display a design returned by the API: preview, editor warnings, Export tab and header.
@@ -36,35 +39,40 @@ const camera = new CameraDock();
 function showDesign(next, refit = false) {
   if (!next) return;
   const opened = next.name !== design?.name || next.source !== design?.source;
+  const svgOpened = next.svg?.name !== design?.svg?.name;
   design = next;
   const program = design.program;
   preview.setDesign(design, refit || opened);
+  svgPreview.setSvg(design, refit || svgOpened);
+  syncStageMenu(design.settings);
   exportPanel.show(design);
   editor.setWarnings(program.warnings);
   if (design.revision !== programRevision && !editor.pending) loadProgramText();
 
   const label = document.getElementById("file-label");
-  label.textContent = design.name ?? "No program loaded — File › Open…";
+  label.textContent = design.name ?? (design.svg ? `${design.svg.name} (not converted)` : "No program loaded — Open G-code or Open SVG");
   label.classList.toggle("loaded", Boolean(design.name));
   const badge = document.getElementById("source-badge");
   badge.hidden = !design.source;
-  badge.textContent = design.source === "svg" ? (design.edited ? "SVG → G-code, edited" : "SVG → G-code") : "G-code file";
+  badge.textContent = design.source === "svg" ? (design.edited ? "converted from SVG, edited" : "converted from SVG") : "G-code file";
   badge.classList.toggle("edited", design.edited);
-  document.getElementById("editor-regenerate").hidden = !(design.source === "svg" && design.edited);
+  document.getElementById("stale-note").hidden = !design.stale;
+  document.getElementById("editor-convert").hidden = !(design.svg && (design.edited || design.stale || design.source !== "svg"));
   document.getElementById("editor-status").textContent = design.source
     ? `${program.line_count} lines, ${program.step_count} sent to the machine${program.warnings.length ? `, ${program.warnings.length} warning(s)` : ""}`
     : "No program";
 
   const summary = document.getElementById("summary");
   summary.hidden = !design.source;
-  summary.textContent = design.error ? `Cannot convert the SVG: ${design.error}` : program.summary;
-  const warnings = [...design.svg_warnings, ...program.warnings.map((w) => `line ${w.line}: ${w.message}`)];
+  summary.textContent = program.summary;
+  const warnings = [...(design.svg?.warnings ?? []), ...program.warnings.map((w) => `line ${w.line}: ${w.message}`)];
   const warningView = document.getElementById("warnings");
   warningView.hidden = !warnings.length;
   warningView.textContent = warnings.slice(0, MAX_LISTED_WARNINGS).map((w) => `⚠  ${w}`).join("\n")
     + (warnings.length > MAX_LISTED_WARNINGS ? `\n⚠  … ${warnings.length - MAX_LISTED_WARNINGS} more in the G-code tab` : "");
   for (const button of document.querySelectorAll('[data-command="export"]')) button.disabled = !program.step_count;
-  for (const button of document.querySelectorAll('[data-command="regenerate"]')) button.disabled = design.source !== "svg";
+  for (const button of document.querySelectorAll('[data-command="convert"], #fit-svg')) button.disabled = !design.svg;
+  for (const button of document.querySelectorAll('[data-command="export-svg"]')) button.disabled = !design.svg;
 }
 
 async function reloadDesign() {
@@ -91,10 +99,16 @@ async function saveProgram(text) {
   }
 }
 
-async function openFile(file) {
+/**
+ * Upload a file from this computer and open it.
+ * @param {File} file
+ * @param {string|null} kind  "svg", "gcode", or null to decide by name and content
+ */
+async function openFile(file, kind = null) {
   if (!file) return;
   try {
-    const next = await request("POST", `/api/design?name=${encodeURIComponent(file.name)}`, await file.text());
+    const query = `name=${encodeURIComponent(file.name)}${kind ? `&kind=${kind}` : ""}`;
+    const next = await request("POST", `/api/design?${query}`, await file.text());
     showDesign(next, true);
   } catch (err) {
     messageBox("Cannot open file", err.message);
@@ -109,12 +123,33 @@ function saveGcode() {
   window.location.href = "/api/program.gcode";
 }
 
-async function regenerate() {
-  if (design?.source !== "svg") return;
-  if (design.edited && !(await confirmDialog("Regenerate G-code",
-    "Rebuild the G-code from the SVG and the Export settings? The hand edits made in the G-code tab are discarded."))) return;
-  const next = await attempt("POST", "/api/program/regenerate");
-  if (next) showDesign(next);
+/** Convert the SVG, asking first if that would replace an edited program or an opened G-code file. */
+async function convert() {
+  if (!design?.svg) {
+    showStatus("Open an SVG design first");
+    return;
+  }
+  const replacing = design.program.step_count > 0 && (design.edited || design.source === "gcode");
+  if (replacing && !(await confirmDialog("Convert to G-code",
+    `Replace the current program${design.edited ? " and its hand edits" : ` (${design.name})`} with a conversion of ${design.svg.name}?`))) return;
+  const next = await attempt("POST", "/api/convert");
+  if (next) showDesign(next, true);
+}
+
+/** Select the stage size in the preview's stage menu, or Custom. */
+function syncStageMenu(settings) {
+  const menu = document.getElementById("stage-size");
+  const value = `${settings.bed_width}x${settings.bed_height}`;
+  menu.value = [...menu.options].some((o) => o.value === value) ? value : "custom";
+}
+
+/** Show or hide the G-code and SVG previews according to their toggles. */
+function updatePreviewLayout() {
+  const showGcode = document.getElementById("show-gcode").checked;
+  const showSvg = document.getElementById("show-svg").checked;
+  document.getElementById("gcode-frame").hidden = !showGcode;
+  document.getElementById("svg-frame").hidden = !showSvg;
+  remember("previews", { gcode: showGcode, svg: showSvg });
 }
 
 async function chooseProfile() {
@@ -138,11 +173,15 @@ function showView(name) {
 }
 
 const COMMANDS = {
-  open: () => document.getElementById("file-input").click(),
+  "open-gcode": () => document.getElementById("gcode-input").click(),
+  "open-svg": () => document.getElementById("svg-input").click(),
+  convert,
   export: saveGcode,
-  regenerate,
+  "export-svg": () => { window.location.href = "/api/design.svg"; },
+  "show-files": () => bootstrap.Tab.getOrCreateInstance(document.getElementById("files-tab")).show(),
+  "save-to-files": () => filesPanel.saveCurrent("program"),
   profile: chooseProfile,
-  fit: () => preview.fit(),
+  fit: () => { preview.fit(); svgPreview.fit(); },
   "show-preview": () => showView("preview"),
   "show-editor": () => showView("editor"),
   "toggle-camera": () => {
@@ -165,7 +204,8 @@ const COMMANDS = {
 };
 
 const SHORTCUTS = {
-  "Ctrl+o": "open",
+  "Ctrl+o": "open-gcode",
+  "Ctrl+Shift+o": "open-svg",
   "Ctrl+e": "export",
   "Ctrl+0": "fit",
   "Alt+1": "show-preview",
@@ -180,9 +220,10 @@ const SHORTCUTS = {
   F1: "guide",
 };
 
-/** The shortcut name of a key event, e.g. "Ctrl+o", "Alt+1" or "ArrowUp". */
+/** The shortcut name of a key event, e.g. "Ctrl+o", "Ctrl+Shift+o", "Alt+1" or "ArrowUp". */
 function shortcutName(event) {
-  const modifier = event.ctrlKey || event.metaKey ? "Ctrl+" : event.altKey ? "Alt+" : "";
+  let modifier = event.ctrlKey || event.metaKey ? "Ctrl+" : event.altKey ? "Alt+" : "";
+  if (modifier && event.shiftKey) modifier += "Shift+";
   return modifier + (event.key.length === 1 ? event.key.toLowerCase() : event.key);
 }
 
@@ -201,10 +242,27 @@ function bindCommands() {
     COMMANDS[command]();
   });
 
-  const fileInput = document.getElementById("file-input");
-  fileInput.addEventListener("change", () => {
-    openFile(fileInput.files[0]);
-    fileInput.value = "";
+  for (const [id, kind] of [["gcode-input", "gcode"], ["svg-input", "svg"]]) {
+    const input = document.getElementById(id);
+    input.addEventListener("change", () => {
+      openFile(input.files[0], kind);
+      input.value = "";
+    });
+  }
+  for (const id of ["show-gcode", "show-svg"]) document.getElementById(id).addEventListener("change", updatePreviewLayout);
+  document.getElementById("stage-size").addEventListener("change", async (event) => {
+    if (event.target.value === "custom") {
+      bootstrap.Tab.getOrCreateInstance(document.querySelector('[data-bs-target="#tab-export"]')).show();
+      document.getElementById("field-bed_width").focus();
+      return;
+    }
+    const [width, height] = event.target.value.split("x").map(Number);
+    const next = await attempt("PUT", "/api/settings", { bed_width: width, bed_height: height });
+    if (next) showDesign(next, true);
+  });
+  document.getElementById("fit-svg").addEventListener("click", async () => {
+    const next = await attempt("PUT", "/api/settings", { scale_mode: "fit" });
+    if (next) showDesign(next, true);
   });
   const dropZone = document.getElementById("drop-zone");
   dropZone.addEventListener("dragover", (event) => {
@@ -219,7 +277,7 @@ function bindCommands() {
   });
 
   document.getElementById("view-editor-tab").addEventListener("shown.bs.tab", () => editor.open());
-  document.getElementById("view-preview-tab").addEventListener("shown.bs.tab", () => preview.fit());
+  document.getElementById("view-preview-tab").addEventListener("shown.bs.tab", () => { preview.fit(); svgPreview.fit(); });
 
   document.getElementById("profile-load").addEventListener("click", async () => {
     const name = document.getElementById("profile-select").value;
@@ -251,6 +309,7 @@ async function poll() {
     const machine = state.machine;
     const position = machinePanel.update(machine);
     preview.setHead(machine.connected && position ? position : null);
+    svgPreview.setHead(machine.connected && position ? position : null);
     const running = Boolean(machine.job?.running);
     preview.setProgress(running ? machine.job.done : null);
     editor.setReadOnly(running);
@@ -266,6 +325,10 @@ async function poll() {
 
 initSplitters();
 restoreDocks();
+const previews = recall("previews", { gcode: true, svg: false });
+document.getElementById("show-gcode").checked = previews.gcode;
+document.getElementById("show-svg").checked = previews.svg;
+updatePreviewLayout();
 camera.setVisible(dockVisible("camera"));
 bindCommands();
 reloadDesign().then(poll);

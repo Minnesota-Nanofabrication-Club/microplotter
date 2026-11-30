@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Stage sizes offered by the preview's stage menu, in mm.
+STAGE_SIZES = [(100, 100), (150, 150), (200, 200), (300, 300)]
+
 PIEZO_PRESETS = {
     "Spindle enable (M3/M5)": ("M3 S1000", "M5"),
     "Flood coolant (M8/M9)": ("M8", "M9"),
@@ -38,6 +41,10 @@ class Field:
 
 
 SECTIONS: list[tuple[str, list[Field]]] = [
+    ("Machine", [
+        Field("flavor", "G-code for", "select", "Controller the G-code is written for; they differ in the pause, dwell and homing commands",
+              options=(("grbl", "GRBL 1.1"), ("duet", "Duet 3 (RepRapFirmware)"))),
+    ]),
     ("Piezo", [
         Field("piezo_preset", "Output", "piezo", "Which CNC-shield output drives the piezo dispenser"),
         Field("tool_on", "On", "text", "G-code that starts dispensing"),
@@ -55,14 +62,18 @@ SECTIONS: list[tuple[str, list[Field]]] = [
               "Speed for travel moves when not using G0 rapids", 1, 20000, 50, 1, "mm/min"),
     ]),
     ("Placement", [
-        Field("scale_mode", "Scaling", "select", "Plot at the SVG's real size, or scale it to fill the bed",
-              options=(("physical", "Physical SVG size"), ("fit", "Fit to bed"))),
+        Field("svg_unit", "SVG units", "select",
+              "How SVG lengths become millimetres: as the file declares them (a bare number is 1/96 inch), "
+              "or one SVG unit per millimetre for drawings made in mm without units",
+              options=(("auto", "As declared in the SVG"), ("mm", "1 SVG unit = 1 mm"))),
+        Field("scale_mode", "Scaling", "select", "Keep the SVG's size, or scale it to fill the stage's active area",
+              options=(("physical", "Physical size"), ("fit", "Fit to the active area"))),
         Field("align", "Align", "select", "Place the SVG page corner, or the design's bounding box, at the offset",
               options=(("page", "Page corner"), ("bbox", "Design bounding box"))),
         Field("scale", "Scale", "number", "Size multiplier in physical mode (1 = true size)", 0.001, 1000, 0.1, 4),
         Field("margin", "Margin", "number", "Empty border kept around the design in fit mode", 0, 1000, 0.5, 3, "mm"),
-        Field("bed_width", "Bed width", "number", "Usable travel in X", 1, 2000, 1, 2, "mm"),
-        Field("bed_height", "Bed height", "number", "Usable travel in Y", 1, 2000, 1, 2, "mm"),
+        Field("bed_width", "Stage width", "number", "Usable travel in X (also set from the preview's stage menu)", 1, 2000, 1, 2, "mm"),
+        Field("bed_height", "Stage height", "number", "Usable travel in Y", 1, 2000, 1, 2, "mm"),
         Field("offset_x", "Offset X", "number", "Shift the design in X from the work origin", -2000, 2000, 0.5, 3, "mm"),
         Field("offset_y", "Offset Y", "number", "Shift the design in Y from the work origin", -2000, 2000, 0.5, 3, "mm"),
         Field("flip_y", "Flip Y (SVG down → machine up)", "check",

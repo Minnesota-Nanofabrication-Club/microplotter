@@ -12,6 +12,7 @@ the Pi it is started by the `microplotter` systemd service.
 | `--camera` | `MICROPLOTTER_CAMERA` | `auto` | Initial camera source (see [Camera](./camera.md)) |
 | `--data` | `MICROPLOTTER_DATA` | `~/.local/share/microplotter` | Directory for settings and the last design |
 | | `MICROPLOTTER_PROFILES` | `profiles/` in the repository | Directory of machine profiles |
+| | `MICROPLOTTER_FILES` | the service user's home directory | Root of the researcher folders (Files tab); on the Pi `/home/plotter` |
 | `--debug` | | off | Flask's development server with automatic reloading, instead of waitress |
 
 In production the application is served by waitress with 16 threads; each
@@ -70,7 +71,7 @@ bed_height = 100.0
 
 | Group | Packages | Installed by |
 | --- | --- | --- |
-| default | numpy, pyserial, Flask, waitress, Bootstrap-Flask | every installation |
+| default | numpy, pyserial, Flask, waitress, Bootstrap-Flask, vpype, vpype-gcode | every installation |
 | `desktop` extra | PySide6 | `uv sync --extra desktop`, for the Qt application |
 | `pi` extra | gpiozero, lgpio | `pi-setup.sh --gpio` |
 | `dev` group | pytest | `uv sync` (development and the tests run during deployment) |

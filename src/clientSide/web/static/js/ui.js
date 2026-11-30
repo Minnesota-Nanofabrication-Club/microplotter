@@ -128,3 +128,32 @@ export function typingInField(event) {
   if (target instanceof HTMLInputElement) return !["checkbox", "radio", "button", "submit"].includes(target.type);
   return Boolean(target.closest("textarea, select, [contenteditable]"));
 }
+
+/**
+ * Ask for a line of text in the prompt dialog.
+ * @returns {Promise<string|null>} the trimmed text, or null if cancelled
+ */
+export function promptDialog(title, label, value = "") {
+  const dialog = document.getElementById("prompt-dialog");
+  const form = document.getElementById("prompt-form");
+  const input = document.getElementById("prompt-input");
+  document.getElementById("prompt-title").textContent = title;
+  document.getElementById("prompt-label").textContent = label;
+  input.value = value;
+  const modal = bootstrap.Modal.getOrCreateInstance(dialog);
+  return new Promise((resolve) => {
+    let answer = null;
+    const submit = (event) => {
+      event.preventDefault();
+      answer = input.value.trim() || null;
+      modal.hide();
+    };
+    form.addEventListener("submit", submit);
+    dialog.addEventListener("shown.bs.modal", () => input.select(), { once: true });
+    dialog.addEventListener("hidden.bs.modal", () => {
+      form.removeEventListener("submit", submit);
+      resolve(answer);
+    }, { once: true });
+    modal.show();
+  });
+}

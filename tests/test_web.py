@@ -14,7 +14,8 @@ SQUARE = "G21 G90\nG0 X1 Y1\nM3 S1000\nG1 X9 Y1 F600\nG1 X9 Y9\nG1 X1 Y9\nG1 X1 
 
 
 def make_app(data_dir):
-    return create_app(camera=Camera(CameraConfig(source="none")), data_dir=data_dir, profiles_dir=PROFILES, gpio=False)
+    return create_app(camera=Camera(CameraConfig(source="none")), data_dir=data_dir, profiles_dir=PROFILES,
+                      files_root=data_dir / "home", gpio=False)
 
 
 @pytest.fixture
@@ -56,7 +57,8 @@ def connect_sim(app, client):
 
 def test_page_renders_panels_and_editor(client):
     page = client.get("/").get_data(as_text=True)
-    for marker in ('id="preview"', 'id="editor"', 'id="tab-piezo"', 'id="dro-z"', 'name="feed_rate"', "vendor/monaco/vs/loader.js"):
+    for marker in ('id="preview"', 'id="svg-preview"', 'id="editor"', 'id="tab-piezo"', 'id="tab-files"', 'id="dro-z"',
+                   'name="feed_rate"', 'name="flavor"', "vendor/monaco/vs/loader.js"):
         assert marker in page
     assert client.get("/static/js/main.js").status_code == 200
     assert client.get("/static/vendor/monaco/vs/editor/editor.main.js").status_code == 200
@@ -66,17 +68,21 @@ def test_health(client):
     assert client.get("/api/health").get_json()["ok"] is True
 
 
-def test_open_svg_generates_program(client):
+def test_open_svg_converts_and_follows_settings(client):
     design = open_svg(client).get_json()
-    assert design["source"] == "svg" and not design["edited"]
+    assert design["source"] == "svg" and not design["edited"] and not design["stale"]
     assert design["program"]["paths"] and design["program"]["step_count"] > 0
-    assert len(design["groups"]) >= 2 and design["colors"]
+    assert design["svg"]["groups"] == ["outline", "cross"] and design["svg"]["placement"]["page"]
     text = client.get("/api/program").get_data(as_text=True)
     assert text.startswith("; microplotter G-code")
+    preview_svg = client.get("/api/svg").get_data(as_text=True)
+    assert 'width="75.5906px"' in preview_svg
 
     changed = client.put("/api/settings", json={"feed_rate": 123}).get_json()
     assert "F123" in client.get("/api/program").get_data(as_text=True)
     assert changed["revision"] > design["revision"]
+    duet = client.put("/api/settings", json={"flavor": "duet"}).get_json()
+    assert duet["settings"]["flavor"] == "duet" and "Duet" in client.get("/api/program").get_data(as_text=True)
 
 
 def test_open_gcode_and_edit(client):
@@ -84,19 +90,63 @@ def test_open_gcode_and_edit(client):
     assert design["source"] == "gcode" and design["program"]["bounds"] == [1, 1, 9, 9]
     edited = client.put("/api/program", data=SQUARE.replace("X9 Y9", "X20 Y9")).get_json()
     assert edited["program"]["bounds"][2] == 20 and not edited["edited"]
-    assert client.post("/api/program/regenerate").status_code == 409
+    assert client.post("/api/convert").status_code == 409
     download = client.get("/api/program.gcode")
     assert "X20" in download.get_data(as_text=True) and "square.gcode" in download.headers["Content-Disposition"]
 
 
-def test_editing_a_generated_program_and_regenerating(client):
+def test_edits_are_kept_until_converted_again(client):
     open_svg(client)
     text = client.get("/api/program").get_data(as_text=True)
     edited = client.put("/api/program", data=text + "G0 X50 Y50\n").get_json()
     assert edited["edited"] and edited["source"] == "svg"
-    restored = client.post("/api/program/regenerate").get_json()
-    assert not restored["edited"]
-    assert client.get("/api/program").get_data(as_text=True) == text
+    stale = client.put("/api/settings", json={"feed_rate": 150}).get_json()
+    assert stale["stale"] and client.get("/api/program").get_data(as_text=True).endswith("G0 X50 Y50\n")
+    restored = client.post("/api/convert").get_json()
+    assert not restored["edited"] and not restored["stale"]
+    assert "F150" in client.get("/api/program").get_data(as_text=True)
+
+
+def test_svg_and_gcode_are_independent(client):
+    open_gcode(client)
+    design = client.post("/api/design?name=calibration.svg&kind=svg", data=EXAMPLE.read_bytes()).get_json()
+    assert design["source"] == "gcode" and design["stale"] and design["svg"]["name"] == "calibration.svg"
+    assert design["program"]["bounds"] == [1, 1, 9, 9]
+    converted = client.post("/api/convert").get_json()
+    assert converted["source"] == "svg" and converted["name"] == "calibration.gcode"
+    assert "<svg" in client.get("/api/design.svg").get_data(as_text=True)
+
+
+def test_pen_plotter_gcode_is_drawn(client):
+    pen = "G21\nG0 Z5\nG0 X10 Y10\nG1 Z0 F300\nG1 X40 Y10 F1000\nG1 X40 Y40\nG0 Z5\n"
+    design = open_gcode(client, pen, "pen.nc").get_json()
+    assert [p["kind"] for p in design["program"]["paths"]] == ["travel", "draw", "travel"]
+
+
+def test_files_library(client, tmp_path):
+    assert client.get("/api/users").get_json() == []
+    assert client.post("/api/users", json={"name": "../evil"}).status_code == 409
+    assert client.post("/api/users", json={"name": "alice"}).get_json()["users"] == ["alice"]
+    (tmp_path / "home" / "microplotter").mkdir()
+    assert client.post("/api/users", json={"name": "microplotter"}).status_code == 409
+    assert client.get("/api/users").get_json() == ["alice"]
+
+    assert client.put("/api/files/alice/square.gcode", data=SQUARE.encode()).status_code == 200
+    assert client.put("/api/files/alice/square.gcode", data=b"x").status_code == 409
+    assert client.put("/api/files/alice/square.gcode?overwrite=1", data=SQUARE.encode()).status_code == 200
+    assert client.put("/api/files/alice/..%2Fescape.gcode", data=b"x").status_code in (404, 409)
+    files = client.get("/api/files/alice").get_json()
+    assert [(f["name"], f["kind"]) for f in files] == [("square.gcode", "gcode")]
+    assert client.get("/api/files/alice/square.gcode").get_data(as_text=True) == SQUARE
+
+    design = client.post("/api/files/alice/square.gcode/open").get_json()
+    assert design["name"] == "square.gcode" and design["program"]["bounds"] == [1, 1, 9, 9]
+    open_svg(client)
+    assert client.post("/api/files/alice/save", json={"what": "svg", "name": "design.svg"}).status_code == 200
+    assert client.post("/api/files/alice/save", json={"what": "program", "name": "design.gcode"}).status_code == 200
+    assert {f["name"] for f in client.get("/api/files/alice").get_json()} == {"design.gcode", "design.svg", "square.gcode"}
+    assert client.delete("/api/files/alice/square.gcode").status_code == 200
+    assert client.get("/api/files/bob").status_code == 409
 
 
 def test_state_survives_restart(client, tmp_path):
@@ -108,7 +158,8 @@ def test_state_survives_restart(client, tmp_path):
     try:
         c2 = restarted.test_client()
         design = c2.get("/api/design").get_json()
-        assert design["name"] == "calibration.svg" and design["edited"] and design["settings"]["bed_width"] == 150
+        assert design["name"] == "calibration.gcode" and design["edited"] and design["settings"]["bed_width"] == 150
+        assert design["svg"]["name"] == "calibration.svg"
         assert c2.get("/api/program").get_data(as_text=True).endswith("; note\n")
     finally:
         restarted.extensions["microplotter"]["service"].shutdown()
@@ -178,15 +229,23 @@ def test_run_generated_job_with_pauses(app, client):
 
 
 def test_piezo_board(client):
-    assert client.post("/api/piezo/connect", json={"port": "sim"}).get_json()["connected"]
-    state = client.put("/api/piezo", json={"frequency": 250000, "amplitude": 40, "trigger": True}).get_json()
-    assert state["frequency"] == 250000 and state["amplitude"] == 40 and state["trigger"]
+    state = client.post("/api/piezo/connect", json={"port": "sim"}).get_json()
+    assert state["connected"] and state["mode"] == "loopback" and not state["on"]
+    assert client.post("/api/piezo/on").status_code == 409  # amplitude is still 0
+    state = client.put("/api/piezo", json={"frequency": 250000, "amplitude": 5, "mode": "direct"}).get_json()
+    assert state["frequency"] == 250000 and state["amplitude"] == 5 and state["mode"] == "direct"
     assert client.post("/api/piezo/on").status_code == 200
     assert client.get("/api/piezo").get_json()["on"]
+    external = client.put("/api/piezo", json={"mode": "external"}).get_json()
+    assert not external["on"] and not external["requested"]  # changing the mode stops the output
+    client.post("/api/piezo/on")
+    waiting = client.get("/api/piezo").get_json()
+    assert waiting["requested"] and not waiting["on"]  # waiting for the trigger
     assert client.post("/api/piezo/pulse", json={"ms": 20}).status_code == 200
-    assert client.post("/api/piezo/pulse", json={"ms": 0}).status_code == 409
-    assert client.put("/api/piezo", json={"frequency": 99e6}).status_code == 409
-    assert client.post("/api/piezo/command", json={"line": "PING"}).get_json()["reply"].startswith("OK")
+    assert client.post("/api/piezo/pulse", json={"ms": 0.5}).status_code == 409
+    assert client.put("/api/piezo", json={"frequency": 5e6}).status_code == 409
+    assert client.put("/api/piezo", json={"mode": "sideways"}).status_code == 409
+    assert client.post("/api/piezo/command", json={"line": "status"}).get_json()["reply"].startswith("{")
     assert client.post("/api/piezo/off").status_code == 200
     assert client.post("/api/piezo/disconnect").status_code == 200
     assert not client.get("/api/piezo").get_json()["connected"]

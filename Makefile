@@ -8,6 +8,8 @@
 PI_USER     ?= plotter
 PI_FALLBACK ?= 10.133.217.21
 PORT        ?= 8000
+PICO_PORT   ?= auto
+PICO_FILES  := firmware/pico-piezo/config.py firmware/pico-piezo/piezo_driver.py firmware/pico-piezo/main.py
 SSH         := /usr/bin/ssh
 ifeq ($(origin PI),undefined)
 PI = $(eval PI := $(shell scripts/pi-address.sh microplotter.local $(PI_FALLBACK)))$(PI)
@@ -15,7 +17,7 @@ endif
 REMOTE = $(PI_USER)@$(PI)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test docs hooks pi-remote pi-setup deploy sync rollback status logs ssh open
+.PHONY: help dev test docs hooks pi-remote pi-setup deploy sync rollback status logs ssh open pico pico-pi pico-console
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -64,3 +66,13 @@ ssh: ## Open a shell on the Pi
 
 open: ## Open the web interface on the Pi in the browser
 	xdg-open http://$(PI)/
+
+pico: ## Copy the piezo firmware to a Pico plugged into this computer and restart it (PICO_PORT=/dev/ttyACM0 to choose)
+	uvx mpremote connect $(PICO_PORT) cp $(PICO_FILES) : + reset
+
+pico-pi: ## Copy the piezo firmware to the Pico plugged into the Pi and restart it (disconnect it in the Piezo tab first)
+	rsync -a firmware/pico-piezo/ $(REMOTE):.microplotter-setup/pico-piezo/
+	$(SSH) $(REMOTE) 'cd ~/.microplotter-setup/pico-piezo && ~/.local/bin/uvx mpremote connect /dev/piezo cp config.py piezo_driver.py main.py : + reset'
+
+pico-console: ## Open the firmware's command console on a Pico plugged into this computer (Ctrl+] exits)
+	uvx mpremote connect $(PICO_PORT)

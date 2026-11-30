@@ -4,15 +4,15 @@
 
 | Path | Contents |
 | --- | --- |
-| `src/clientSide/gcode/` | SVG parsing, G-code generation, GRBL protocol, `microplotter-gcode` |
+| `src/clientSide/gcode/` | `settings.py` (PlotSettings), `convert.py` (SVG to G-code with vpype), `program.py` (reading G-code), `grbl.py` (GRBL protocol), `cli.py` (`microplotter-gcode`) |
 | `src/clientSide/machine/` | Controller interface, GRBL and Duet controllers, simulator, worker service, GPIO |
 | `src/clientSide/camera.py` | Camera discovery and capture |
 | `src/clientSide/piezo.py` | Piezo board protocol client, simulator and service |
 | `src/clientSide/client.py` | Python client for the web API |
-| `src/clientSide/web/` | Flask application: `api.py` (endpoints), `design.py` (design state), `settings_form.py` (Export tab fields), `templates/`, `static/` |
+| `src/clientSide/web/` | Flask application: `api.py` (endpoints), `design.py` (SVG, program and settings), `files.py` (researcher folders), `settings_form.py` (Export tab fields), `templates/`, `static/` |
 | `src/clientSide/ui/`, `app.py`, `workers.py` | Qt desktop application |
 | `tests/` | Test suite |
-| `firmware/pico-piezo/` | MicroPython firmware for the piezo board's Pico |
+| `firmware/pico-piezo/` | MicroPython firmware for the piezo board's Pico: `config.py`, `piezo_driver.py`, `main.py` |
 | `profiles/` | Machine profiles |
 | `examples/` | Sample designs |
 | `deploy/` | Pi setup script, systemd unit, udev rule, deployment hook and scripts |
@@ -30,11 +30,12 @@ is plain JavaScript modules in `src/clientSide/web/static/js/`:
 | Module | Responsibility |
 | --- | --- |
 | `main.js` | Menus, keyboard shortcuts, file opening, state polling |
-| `preview.js` | Toolpath preview canvas |
+| `preview.js` | G-code preview (`Preview`) and SVG preview (`SvgPreview`) canvases |
 | `gcode-editor.js` | G-code tab: Monaco editor and G-code syntax |
 | `export-panel.js` | Export tab |
 | `machine-panel.js` | Machine tab |
 | `piezo-panel.js` | Piezo tab |
+| `files-panel.js` | Files tab |
 | `camera-dock.js` | Camera dock |
 | `layout.js` | Splitters and dock visibility |
 | `ui.js` | API requests, status bar and log, dialogs, stored preferences |
@@ -65,6 +66,9 @@ PI=10.42.0.1` skips it.
 | `logs` | Follow the service log |
 | `ssh` | Open a shell on the Pi |
 | `open` | Open the Pi's web interface in the browser |
+| `pico` | Copy the piezo firmware to a Pico connected to this computer with mpremote and restart it (`PICO_PORT=` selects the port) |
+| `pico-pi` | The same for the Pico connected to the Pi (`/dev/piezo`); the Piezo tab must be disconnected first |
+| `pico-console` | Open the firmware's command console on a Pico connected to this computer |
 
 ## Deployment
 

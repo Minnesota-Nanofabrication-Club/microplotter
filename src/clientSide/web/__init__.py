@@ -26,7 +26,8 @@ from clientSide.machine import MachineService
 from clientSide.machine.gpio import PanelIO
 from clientSide.piezo import PiezoService
 from clientSide.web.design import Design
-from clientSide.web.settings_form import PIEZO_PRESETS, SECTIONS
+from clientSide.web.files import Library
+from clientSide.web.settings_form import PIEZO_PRESETS, SECTIONS, STAGE_SIZES
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -59,6 +60,7 @@ def create_app(
     camera: Camera | None = None,
     data_dir: Path | None = None,
     profiles_dir: Path | None = None,
+    files_root: Path | None = None,
     gpio: bool = True,
 ) -> Flask:
     """Create the Flask application and the objects it shares between requests.
@@ -77,6 +79,7 @@ def create_app(
         "camera": camera or Camera(),
         "design": Design(data_dir or default_data_dir(), profiles / "microplotter.toml"),
         "profiles_dir": profiles,
+        "library": Library(files_root),
         "version": app_version(),
     }
     if gpio:
@@ -90,6 +93,7 @@ def create_app(
     app.jinja_env.globals.update(
         settings_sections=SECTIONS,
         piezo_presets=PIEZO_PRESETS,
+        stage_sizes=STAGE_SIZES,
         app_version=app.extensions["microplotter"]["version"],
     )
     return app

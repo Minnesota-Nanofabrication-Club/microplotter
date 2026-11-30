@@ -88,6 +88,9 @@ macros. The Pi's Ethernet port is used for the computer link, so the Duet is
 connected through a USB Ethernet adapter on the Pi or through a shared
 network.
 
+How both backends work internally, and the differences that remain between
+them, is described in [Motion backend: GRBL and Duet 3](./motion-backend.md).
+
 ## GPIO
 
 `clientSide.machine.gpio.PanelIO` adds an optional stop button and status LED

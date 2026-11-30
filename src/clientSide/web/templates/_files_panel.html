@@ -1,0 +1,33 @@
+{# Files tab: researcher folders on the microplotter. Managed by files-panel.js. #}
+<div class="panel-form">
+  <fieldset class="group-box">
+    <legend>Researcher</legend>
+    <div class="form-row" title="Folder on the microplotter (/home/plotter/&lt;name&gt;) whose files are listed below">
+      <label class="form-row-label" for="files-user">Folder</label>
+      <div class="input-group input-group-sm">
+        <select class="form-select form-select-sm" id="files-user"></select>
+        <button class="btn btn-outline-secondary" id="files-add-user" title="Create a folder for a new researcher"><i class="bi bi-person-plus"></i></button>
+      </div>
+    </div>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Store on the microplotter</legend>
+    <div class="button-grid">
+      <button class="btn btn-sm btn-outline-secondary" id="files-upload" data-files title="Copy files from this computer into the folder">Upload from computer…</button>
+      <button class="btn btn-sm btn-outline-secondary" data-command="save-to-files" data-files title="Store the current G-code program in the folder">Save G-code here…</button>
+      <button class="btn btn-sm btn-outline-secondary" id="files-save-svg" data-files title="Store the current SVG design in the folder">Save SVG here…</button>
+      <button class="btn btn-sm btn-outline-secondary" id="files-refresh" data-files title="Reload the file list">Refresh</button>
+    </div>
+    <input type="file" id="files-upload-input" multiple hidden>
+  </fieldset>
+
+  <fieldset class="group-box">
+    <legend>Files</legend>
+    <table class="table table-sm file-table">
+      <thead><tr><th>Name</th><th class="text-end">Size</th><th>Modified</th><th></th></tr></thead>
+      <tbody id="files-list"><tr><td colspan="4" class="text-body-secondary">Choose or create a researcher folder</td></tr></tbody>
+    </table>
+    <p class="hint">Open loads an SVG as the design or G-code as the program. Download copies a file to this computer.</p>
+  </fieldset>
+</div>

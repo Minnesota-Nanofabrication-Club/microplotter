@@ -43,6 +43,7 @@ export class Preview {
     this.groupColors = new Map();
     this.progress = null;
     this.highlightLine = null;
+    this.emptyMessage = ["Open a G-code file or an SVG design to preview the toolpath", "(Open G-code, Open SVG)"];
     this._bindInput();
     new ResizeObserver(() => this.fit()).observe(canvas);
   }
@@ -58,7 +59,7 @@ export class Preview {
     this.bed = bed;
     this.paths = design.program.paths;
     this.hasProgram = design.program.step_count > 0;
-    this.groupColors = this._groupColors(design.program.groups, design.colors);
+    this.groupColors = this._groupColors(design.program.groups, design.svg?.colors ?? {});
     if (refit || bedChanged || !this.view) this.fit();
     else this.draw();
   }
@@ -90,16 +91,15 @@ export class Preview {
     return this.groupColors.get(group);
   }
 
-  /** Zoom so the bed and the program fill the view. */
+  /** Zoom so the bed and the content fill the view. */
   fit() {
     const { width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return;
     let [x0, y0, x1, y1] = [0, 0, this.bed[0], this.bed[1]];
-    for (const path of this.paths) {
-      for (let i = 0; i < path.points.length; i += 2) {
-        x0 = Math.min(x0, path.points[i]); x1 = Math.max(x1, path.points[i]);
-        y0 = Math.min(y0, path.points[i + 1]); y1 = Math.max(y1, path.points[i + 1]);
-      }
+    const content = this._contentBounds();
+    if (content) {
+      x0 = Math.min(x0, content[0]); y0 = Math.min(y0, content[1]);
+      x1 = Math.max(x1, content[2]); y1 = Math.max(y1, content[3]);
     }
     const pad = Math.max(x1 - x0, y1 - y0) * 0.05;
     [x0, y0, x1, y1] = [x0 - pad, y0 - pad, x1 + pad, y1 + pad];
@@ -141,6 +141,36 @@ export class Preview {
     this._line(X(0), Y(0), X(axis), Y(0), COLORS.xAxis, 2);
     this._line(X(0), Y(0), X(0), Y(axis), COLORS.yAxis, 2);
 
+    this._drawContent(X, Y);
+
+    if (this.head) {
+      const r = (Math.max(w, h) / 100) * scale;
+      ctx.beginPath();
+      ctx.arc(X(this.head[0]), Y(this.head[1]), Math.max(r, 3), 0, 2 * Math.PI);
+      ctx.fillStyle = "rgba(217, 48, 37, 0.27)";
+      ctx.fill();
+      ctx.strokeStyle = COLORS.marker;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = COLORS.text;
+    ctx.font = "11px system-ui, sans-serif";
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(`grid ${this.gridStep} mm  ·  stage ${w} × ${h} mm`, rect.width - 10, rect.height - 8);
+    if (!this.hasProgram) {
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(this.emptyMessage[0], rect.width / 2, rect.height / 2 - 10);
+      ctx.fillText(this.emptyMessage[1], rect.width / 2, rect.height / 2 + 12);
+    }
+  }
+
+  /** Draw the program's moves and the highlighted line (overridden by SvgPreview). */
+  _drawContent(X, Y) {
+    const ctx = this.ctx;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     for (const path of this.paths) {
@@ -165,30 +195,18 @@ export class Preview {
       }
       ctx.stroke();
     }
+  }
 
-    if (this.head) {
-      const r = (Math.max(w, h) / 100) * scale;
-      ctx.beginPath();
-      ctx.arc(X(this.head[0]), Y(this.head[1]), Math.max(r, 3), 0, 2 * Math.PI);
-      ctx.fillStyle = "rgba(217, 48, 37, 0.27)";
-      ctx.fill();
-      ctx.strokeStyle = COLORS.marker;
-      ctx.lineWidth = 2;
-      ctx.stroke();
+  /** Extent of the content in stage mm, or null (overridden by SvgPreview). */
+  _contentBounds() {
+    let bounds = null;
+    for (const path of this.paths) {
+      for (let i = 0; i < path.points.length; i += 2) {
+        const [x, y] = [path.points[i], path.points[i + 1]];
+        bounds = bounds ? [Math.min(bounds[0], x), Math.min(bounds[1], y), Math.max(bounds[2], x), Math.max(bounds[3], y)] : [x, y, x, y];
+      }
     }
-
-    ctx.fillStyle = COLORS.text;
-    ctx.font = "11px system-ui, sans-serif";
-    ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    ctx.fillText(`grid ${this.gridStep} mm  ·  bed ${w} × ${h} mm`, rect.width - 10, rect.height - 8);
-    if (!this.hasProgram) {
-      ctx.font = "15px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Open an SVG design or a G-code file to preview the toolpath", rect.width / 2, rect.height / 2 - 10);
-      ctx.fillText("(File › Open…, Ctrl+O)", rect.width / 2, rect.height / 2 + 12);
-    }
+    return bounds;
   }
 
   /**
@@ -304,4 +322,67 @@ function lightness(hex) {
   const g = ((n >> 8) & 255) / 255;
   const b = (n & 255) / 255;
   return (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
+}
+
+/**
+ * The SVG drawn on the stage where the conversion places it. The browser
+ * renders the SVG itself (fills and all), so this shows the source drawing,
+ * while the G-code preview shows what the machine will do.
+ */
+export class SvgPreview extends Preview {
+  constructor(canvas) {
+    super(canvas);
+    this.image = null;
+    this.placement = null;
+    this.emptyMessage = ["Open an SVG design to see it on the stage", "(Open SVG)"];
+  }
+
+  /**
+   * Show the design's SVG with its placement ({a, d, e, f, page}), or nothing.
+   * @param {object} design
+   * @param {boolean} refit
+   */
+  setSvg(design, refit = false) {
+    this.bed = [design.settings.bed_width, design.settings.bed_height];
+    const svg = design.svg;
+    this.placement = svg?.placement ?? null;
+    this.hasProgram = Boolean(svg);
+    if (!svg) {
+      this.image = null;
+      this.draw();
+      return;
+    }
+    const image = new Image();
+    image.onload = () => {
+      this.image = image;
+      if (refit || !this.view) this.fit();
+      else this.draw();
+    };
+    image.src = `/api/svg?r=${design.revision}`;
+  }
+
+  _drawContent(X, Y) {
+    if (!this.image || !this.placement?.page) return;
+    const { a, d, e, f, page } = this.placement;
+    const { scale, ox, oy } = this.view;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.transform(scale * a, 0, 0, -scale * d, ox + scale * e, oy - scale * f);
+    ctx.globalAlpha = 0.9;
+    ctx.drawImage(this.image, 0, 0, page[0], page[1]);
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1 / (scale * Math.abs(a));
+    ctx.setLineDash([4 / (scale * Math.abs(a)), 4 / (scale * Math.abs(a))]);
+    ctx.strokeStyle = "#2f6fdb";
+    ctx.strokeRect(0, 0, page[0], page[1]);
+    ctx.restore();
+  }
+
+  _contentBounds() {
+    if (!this.placement?.page) return null;
+    const { a, d, e, f, page } = this.placement;
+    const xs = [e, a * page[0] + e];
+    const ys = [f, d * page[1] + f];
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
 }

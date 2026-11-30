@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from clientSide import config
-from clientSide.gcode import PlotJob, PlotSettings, SvgDocument, build_job, flatten_tolerance, load_svg
+from clientSide.gcode import Conversion, PlotSettings, convert_svg
 from clientSide.ui.export_panel import ExportPanel
 from clientSide.ui.machine_panel import MachinePanel
 from clientSide.ui.preview import PreviewView
@@ -45,8 +45,8 @@ class CentralWidget(QWidget):
         super().__init__(parent)
 
         self._svg_path: Path | None = None
-        self._docs: dict[float, SvgDocument] = {}  # parsed SVG per flattening tolerance
-        self._job: PlotJob | None = None
+        self._svg_text = ""
+        self._job: Conversion | None = None
 
         self._heading = QLabel("Microplotter")
         self._heading.setObjectName("heading")
@@ -130,12 +130,12 @@ class CentralWidget(QWidget):
         """Load an SVG file and show its job."""
         path = Path(path)
         try:
-            doc = load_svg(path, self.export_panel.settings().tolerance)
+            self._svg_text = path.read_text(encoding="utf-8")
+            convert_svg(self._svg_text, self.export_panel.settings(), path.name)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Cannot open design", f"{path.name}: {exc}")
             return
         self._svg_path = path
-        self._docs = {self.export_panel.settings().tolerance: doc}
         self._file_label.setText(path.name)
         self._file_label.setToolTip(str(path))
         self._file_label.setProperty("empty", False)
@@ -143,22 +143,6 @@ class CentralWidget(QWidget):
         self._file_label.style().polish(self._file_label)
         self.status_message.emit(f"Opened {path}")
         self._rebuild(refit=True)
-
-    def _doc_for(self, settings: PlotSettings) -> SvgDocument:
-        """The design parsed finely enough for the current scale."""
-        doc = self._docs.get(settings.tolerance) or self._load_cached(settings.tolerance)
-        tolerance = flatten_tolerance(doc, settings)
-        if tolerance < settings.tolerance:
-            doc = self._docs.get(tolerance) or self._load_cached(tolerance)
-        return doc
-
-    def _load_cached(self, tolerance: float) -> SvgDocument:
-        """Parse the design at a tolerance, keeping a few results."""
-        assert self._svg_path is not None
-        if len(self._docs) > 4:
-            self._docs.clear()
-        doc = self._docs[tolerance] = load_svg(self._svg_path, tolerance)
-        return doc
 
     @Slot(object)
     def _settings_changed(self, settings: PlotSettings) -> None:
@@ -174,10 +158,10 @@ class CentralWidget(QWidget):
         settings = self.export_panel.settings()
         try:
             settings.validate()
-            doc = self._doc_for(settings)
-            self.export_panel.set_groups(doc.group_keys(settings.group_by))
+            groups = convert_svg(self._svg_text, settings.replace(include=[]), self._svg_path.name).groups
+            self.export_panel.set_groups(groups)
             settings = self.export_panel.settings()  # picks up the group checklist
-            self._job = build_job(doc, settings, source=self._svg_path.name)
+            self._job = convert_svg(self._svg_text, settings, self._svg_path.name)
         except (OSError, ValueError) as exc:
             self._job = None
             self._summary.setText(f"Cannot build job: {exc}")
