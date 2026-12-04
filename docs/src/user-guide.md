@@ -82,8 +82,8 @@ the G-code editor has focus, or a dialog or menu is open.
 | Change file… | Load another file to preview (from the microplotter or this computer) |
 | G-code, SVG toggles | Show the G-code preview, the SVG preview, or both side by side |
 | Stage | Stage size: 100, 150, 200 or 300 mm square, or Custom (set in the Export tab) |
-| Fit SVG to stage | Scale the SVG to fill the stage's active area (Export › Scaling: Fit to the active area) |
-| Resize handles | Show the design's box with corner handles: drag inside to move the design, drag a corner to resize it (proportions kept). Sets Export › Scaling *Physical size*, Align *Design bounding box*, Scale and Offset |
+| Fit SVG to stage | Scale the SVG, keeping its proportions, until it fills the width or the height of the stage's active area (inside the margin), centred along the other side; the offset is cleared (Export › Scaling: Fit to the active area). If the program was edited or opened as G-code, asks before replacing it with the fitted conversion |
+| Resize handles | Show the design's box with corner handles: drag inside to move the design, drag a corner to resize it (proportions kept). Sets Export › Scaling *Physical size*, Align *Design bounding box*, Scale and Offset; like Fit, asks before replacing an edited program |
 | G-code is out of date, Convert | Shown when the SVG or settings changed after the program was converted |
 
 The **G-code preview** draws the program in stage coordinates (mm), X right

@@ -32,6 +32,10 @@ microplotter = "clientSide:main"
 dev = [
     "pytest>=8",
 ]
+docs = [
+    "sphinx>=9.2.0",
+    "sphinx-markdown-builder>=0.6.11",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.13,<0.14.0"]

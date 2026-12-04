@@ -5,6 +5,7 @@
 
 import { attempt, formatNumber, recall, remember, showStatus } from "./ui.js";
 
+/** The Piezo tab; state comes from update(), called by the poll in main.js. */
 export class PiezoPanel {
   constructor() {
     this.$ = (id) => document.getElementById(id);

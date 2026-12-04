@@ -7,26 +7,26 @@ validates the request, calls one :class:`Hardware` method and returns JSON.
 Errors are ``{"error": "message"}`` with status 400 (bad request) or 409 (the
 board refused, is busy or is not connected).
 
-==========================  ===================================================
-Route                       Action
-==========================  ===================================================
-``GET  /api/hardware``      Both boards and the alignment in one object
-``POST /api/stop``          Stop motion and switch the piezo off
-                            (``{"immediate": true}``: soft reset at once)
-``GET  /api/motion``        Motion board connection, state, position and job
-``GET  /api/motion/ports``  Serial ports (``/dev/grbl``, ``/dev/piezo``, ``sim``)
-``POST /api/motion/...``    ``connect``, ``disconnect``, ``command``, ``jog``,
-                            ``move``, ``zero``, ``position`` and the actions
-                            ``home``, ``unlock``, ``pause``, ``resume``,
-                            ``stop``, ``reset``, ``jog_cancel``, ``origin``
-``GET  /api/piezo``         Piezo board connection and output state
-``PUT  /api/piezo``         Frequency, amplitude and trigger mode
-``POST /api/piezo/...``     ``connect``, ``disconnect``, ``on``, ``off``,
-                            ``pulse``, ``command``
-``GET|PUT /api/alignment``  The start offset from the alignment marker
-``POST /api/alignment/...`` ``zero`` (tip on the marker: set the work zero),
-                            ``goto`` (move back to the marker)
-==========================  ===================================================
+============================  ===================================================
+Route                         Action
+============================  ===================================================
+``GET  /api/hardware``        Both boards and the alignment in one object
+``POST /api/stop``            Stop motion and switch the piezo off
+                              (``{"immediate": true}``: soft reset at once)
+``GET  /api/motion``          Motion board connection, state, position and job
+``GET  /api/motion/ports``    Serial ports (``/dev/grbl``, ``/dev/piezo``, ``sim``)
+``POST /api/motion/...``      ``connect``, ``disconnect``, ``command``, ``jog``,
+                              ``move``, ``zero``, ``position`` and the actions
+                              ``home``, ``unlock``, ``pause``, ``resume``,
+                              ``stop``, ``reset``, ``jog_cancel``, ``origin``
+``GET  /api/piezo``           Piezo board connection and output state
+``PUT  /api/piezo``           Frequency, amplitude and trigger mode
+``POST /api/piezo/...``       ``connect``, ``disconnect``, ``on``, ``off``,
+                              ``pulse``, ``command``
+``GET|PUT /api/alignment``    The start offset from the alignment marker
+``POST /api/alignment/...``   ``zero`` (tip on the marker: set the work zero),
+                              ``goto`` (move back to the marker)
+============================  ===================================================
 
 The motion routes also answer at their original, un-prefixed paths
 (``/api/connect``, ``/api/jog``, ``/api/action/<name>`` …) so existing scripts

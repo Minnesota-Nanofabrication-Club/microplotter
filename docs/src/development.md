@@ -21,6 +21,8 @@
 | `scripts/githooks/` | Git hooks |
 | `scripts/vendor-monaco.sh` | Copies the Monaco editor core into `static/vendor/monaco` |
 | `scripts/pi-address.sh` | Chooses the Pi's address for the `make` targets |
+| `scripts/pi-arp.sh` | Finds the Pi on the local network by its MAC address, when both addresses fail |
+| `scripts/gen_api_docs.py` | Generates the code reference pages (Python through Sphinx, `docs/sphinx/conf.py`) and checks that code is documented |
 
 The web interface has no build step. Bootstrap 5 and Bootstrap Icons are
 served from the `bootstrap-flask` package, and the core of the Monaco editor
@@ -47,9 +49,15 @@ is plain JavaScript modules in `src/clientSide/web/static/js/`:
 `$(PI_USER)@$(PI)` (user `plotter`). Unless `PI` is given, the address is the
 first of `microplotter.local` (Ethernet, local Wi-Fi) and `PI_FALLBACK`
 (default `10.133.217.21`, the Pi's address on the campus network) that accepts
-SSH connections, as chosen by `scripts/pi-address.sh`. The check runs once per
-`make` invocation and only for targets that use the Pi; `make deploy
-PI=10.42.0.1` skips it.
+SSH connections, as chosen by `scripts/pi-address.sh`. If neither answers and
+`PI_MAC` (the Pi's Ethernet and/or Wi-Fi MAC, set in the Makefile) is given,
+`scripts/pi-arp.sh` looks for that MAC on the local network: first in the
+neighbour table, then with `arp-scan` if installed (`sudo dnf install
+arp-scan`; asks for the sudo password), otherwise with a ping sweep of
+networks up to /20. ARP only reaches the network segment the laptop is on, so
+this finds the Pi on Ethernet, a hotspot or home Wi-Fi when mDNS fails, but
+not across campus subnets. The check runs once per `make` invocation and only
+for targets that use the Pi; `make deploy PI=10.42.0.1` skips it.
 
 | Target | Action |
 | --- | --- |
@@ -104,7 +112,16 @@ on the Pi during every deployment.
 
 ## Documentation site
 
-The documentation is an mdBook in `docs/`. `.github/workflows/docs.yml` builds
+The documentation is an mdBook in `docs/`. The *Code reference* pages
+(`docs/src/reference/`) are generated from the docstrings and JSDoc comments
+by `scripts/gen_api_docs.py`, which runs Sphinx autodoc with the Markdown
+builder for the Python pages. Sphinx imports the code from the project's
+virtual environment and is in the `docs` dependency group, which is not
+installed on the Pi. Run `make api-docs` after changing docstrings and
+commit the result. `tests/test_docs.py` fails when code is undocumented or the
+pages are out of date (on the Pi, where `docs/` is not deployed, only the
+docstring check runs). The comment style is described in
+[Contributing](./contributing.md). `.github/workflows/docs.yml` builds
 it with mdBook 0.5.3 and publishes it to GitHub Pages
 (https://minnesota-nanofabrication-club.github.io/microplotter/) on every
 push to `main` that changes `docs/`. The repository's Pages source must be set

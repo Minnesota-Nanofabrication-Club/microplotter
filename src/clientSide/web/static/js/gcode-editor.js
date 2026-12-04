@@ -61,6 +61,7 @@ function registerGcode(monaco) {
   });
 }
 
+/** The Monaco editor in the G-code tab, created the first time the tab is shown. */
 export class GcodeEditor {
   /**
    * @param {HTMLElement} container

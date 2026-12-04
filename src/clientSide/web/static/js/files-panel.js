@@ -28,6 +28,7 @@ function joinPath(folder, name) {
   return folder ? `${folder}/${name}` : name;
 }
 
+/** One researcher folder and its project sub-folders, with a breadcrumb; see the module comment. */
 export class FileBrowser {
   /**
    * @param {HTMLElement} root  element holding the [data-role] controls
@@ -322,6 +323,7 @@ export class OpenDialog {
     bootstrap.Modal.getOrCreateInstance(this.element).show();
   }
 
+  /** Close the dialog. */
   hide() {
     bootstrap.Modal.getOrCreateInstance(this.element).hide();
   }

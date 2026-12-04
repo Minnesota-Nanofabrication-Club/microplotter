@@ -71,3 +71,25 @@ def test_invalid_input():
         convert_svg("<html/>", PlotSettings())
     with pytest.raises(ValueError):
         convert_svg(EXAMPLE, PlotSettings(flavor="marlin"))
+
+
+def _rect_svg(width_mm, height_mm):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width_mm}mm" height="{height_mm}mm" '
+            f'viewBox="0 0 {width_mm} {height_mm}"><rect x="0" y="0" width="{width_mm}" height="{height_mm}" '
+            'fill="none" stroke="#000"/></svg>')
+
+
+@pytest.mark.parametrize("design, stage, expected", [
+    ((40, 10), (100, 100), (2, 38, 98, 62)),     # wide design: fills the width, centred vertically
+    ((10, 40), (100, 100), (38, 2, 62, 98)),     # tall design: fills the height, centred horizontally
+    ((30, 30), (200, 100), (52, 2, 148, 98)),    # square design on a wide stage: height limits
+    ((50, 10), (100, 200), (2, 90.4, 98, 109.6)),  # wide design on a tall stage: width limits
+])
+def test_fit_fills_the_limiting_side_without_distortion(design, stage, expected):
+    settings = PlotSettings(scale_mode="fit", margin=2, bed_width=stage[0], bed_height=stage[1],
+                            offset_x=25, offset_y=-7)  # the offset is ignored in fit mode
+    conversion = convert_svg(_rect_svg(*design), settings)
+    x0, y0, x1, y1 = conversion.program.bounds
+    assert (x0, y0, x1, y1) == pytest.approx(expected, abs=1e-3)
+    assert (x1 - x0) / (y1 - y0) == pytest.approx(design[0] / design[1], rel=1e-6)
+    assert conversion.placement.a == pytest.approx(-conversion.placement.d)

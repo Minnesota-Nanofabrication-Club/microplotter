@@ -116,7 +116,18 @@ async function applyPlacement({ box, k }) {
   showDesign(next);
   const [width, height] = [box[2] - box[0], box[3] - box[1]];
   showStatus(`SVG placed at X ${box[0].toFixed(3)} Y ${box[1].toFixed(3)} mm, ${width.toFixed(3)} × ${height.toFixed(3)} mm (scale ${changes.scale.toFixed(4)})`);
-  if (next.stale) showStatus("The program was edited or opened as G-code, so it was not reconverted: use Convert to apply the new placement", "warn");
+  await reconvertIfStale(next);
+}
+
+/**
+ * After a placement change the user asked for (Fit SVG to stage, the resize
+ * handles), make the G-code follow it. An unedited conversion is already
+ * updated by the server; an edited program or an opened G-code file is only
+ * marked out of date, so convert it here, asking first (see convert()).
+ * @param {object} next  the design returned by the settings change
+ */
+async function reconvertIfStale(next) {
+  if (next.stale) await convert();
 }
 
 async function reloadDesign() {
@@ -313,8 +324,14 @@ function bindCommands() {
     if (next) showDesign(next, true);
   });
   document.getElementById("fit-svg").addEventListener("click", async () => {
-    const next = await attempt("PUT", "/api/settings", { scale_mode: "fit" });
-    if (next) showDesign(next, true);
+    // Clear the offset too, so switching back to physical size does not reuse an old shift.
+    const next = await attempt("PUT", "/api/settings", { scale_mode: "fit", offset_x: 0, offset_y: 0 });
+    if (next) {
+      showDesign(next, true);
+      const [x0, y0, x1, y1] = next.svg?.placement?.bounds ?? [0, 0, 0, 0];
+      showStatus(`SVG fitted to the stage: ${(x1 - x0).toFixed(3)} × ${(y1 - y0).toFixed(3)} mm at X ${x0.toFixed(3)} Y ${y0.toFixed(3)}`);
+      await reconvertIfStale(next);
+    }
   });
   const dropZone = document.getElementById("drop-zone");
   dropZone.addEventListener("dragover", (event) => {

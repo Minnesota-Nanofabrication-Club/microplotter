@@ -11,6 +11,7 @@
 import { attempt, confirmDialog, formatNumber, recall, remember, showStatus } from "./ui.js";
 
 
+/** The Machine tab; state comes from update() and updateAlignment(), called by the poll in main.js. */
 export class MachinePanel {
   /** @param {() => object|null} currentDesign  returns the design shown in the preview */
   constructor(currentDesign) {

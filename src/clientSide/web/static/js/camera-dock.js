@@ -11,6 +11,7 @@ import { attempt, recall, remember, showStatus } from "./ui.js";
 
 const URL_SOURCE = "url";
 
+/** The camera dock: source list, live view, crosshair and snapshot. */
 export class CameraDock {
   constructor() {
     this.$ = (id) => document.getElementById(id);

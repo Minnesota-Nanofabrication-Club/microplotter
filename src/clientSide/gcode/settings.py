@@ -42,7 +42,9 @@ class PlotSettings:
         without a unit is a CSS pixel, 1/96 inch); ``mm`` reads one SVG user unit as
         one millimetre, for drawings whose numbers are millimetres but carry no unit.
         ``scale_mode``: ``physical`` keeps the resulting size, ``fit`` scales the
-        design to the stage minus ``margin``, keeping its proportions.
+        design to the stage minus ``margin``, keeping its proportions: it fills
+        the width or the height, whichever is reached first, and is centred
+        along the other; the offset is ignored.
         ``scale``: extra multiplier in physical mode. ``align``: in physical mode,
         whether the SVG ``page`` corner or the design's ``bbox`` corner is placed at
         (``offset_x``, ``offset_y``). ``bed_width`` / ``bed_height``: usable stage

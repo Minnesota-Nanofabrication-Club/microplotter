@@ -44,6 +44,7 @@ const HANDLE_PX = 9;
 const MIN_SCALE_FACTOR = 0.01;
 const IDENTITY = { k: 1, ax: 0, ay: 0, tx: 0, ty: 0 };
 
+/** The G-code toolpath preview on a canvas; SvgPreview reuses it for the SVG. */
 export class Preview {
   /** @param {HTMLCanvasElement} canvas */
   constructor(canvas) {

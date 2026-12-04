@@ -4,20 +4,24 @@
 # is given (`make deploy PI=10.0.0.5`), the first of microplotter.local
 # (Ethernet, local Wi-Fi) and PI_FALLBACK (the Pi's campus-network address)
 # that accepts SSH is used; the check runs once, only for targets that need it.
+# If neither answers, the Pi is looked for on the local network by its MAC
+# address(es), PI_MAC (scripts/pi-arp.sh).
 
 PI_USER     ?= plotter
 PI_FALLBACK ?= 10.133.217.21
+# The Pi's Ethernet and/or Wi-Fi MAC, space-separated (on the Pi: ip link). Empty: no ARP search.
+PI_MAC      ?=
 PORT        ?= 8000
 PICO_PORT   ?= auto
 PICO_FILES  := firmware/pico-piezo/config.py firmware/pico-piezo/piezo_driver.py firmware/pico-piezo/main.py
 SSH         := /usr/bin/ssh
 ifeq ($(origin PI),undefined)
-PI = $(eval PI := $(shell scripts/pi-address.sh microplotter.local $(PI_FALLBACK)))$(PI)
+PI = $(eval PI := $(shell PI_MAC='$(PI_MAC)' scripts/pi-address.sh microplotter.local $(PI_FALLBACK)))$(PI)
 endif
 REMOTE = $(PI_USER)@$(PI)
 
 .DEFAULT_GOAL := help
-.PHONY: help dev test docs hooks pi-remote pi-setup deploy sync rollback status logs ssh open pico pico-pi pico-console
+.PHONY: help dev test docs api-docs hooks pi-remote pi-setup deploy sync rollback status logs ssh open pico pico-pi pico-console
 
 help: ## List the targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z-]+:.*## / {printf "  \033[1m%-10s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,10 +29,13 @@ help: ## List the targets
 dev: ## Run the web interface locally on PORT (8000) with the test-pattern camera; reloads on code changes
 	uv run microplotter-web --port $(PORT) --camera test --data .dev-data --debug
 
-test: ## Run the test suite
-	uv run pytest -q
+test: ## Run the test suite (with Sphinx, so the code reference is checked too)
+	uv run --group docs pytest -q
 
-docs: ## Build the documentation site into docs/book and serve it at http://localhost:3000
+api-docs: ## Regenerate the code reference pages (docs/src/reference/): Sphinx autodoc for Python, JSDoc, Flask routes
+	uv run --group docs python scripts/gen_api_docs.py
+
+docs: api-docs ## Regenerate the code reference, then build the documentation site and serve it at http://localhost:3000
 	mdbook serve docs --open
 
 hooks: ## Use the repository's git hooks (runs the tests before every push to the Pi)

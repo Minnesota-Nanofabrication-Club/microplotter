@@ -13,6 +13,7 @@ const PREVIEW_FIELDS = new Set(["bed_width", "bed_height"]);
 
 const DEBOUNCE_MS = 150;
 
+/** The Export tab: the conversion settings form, sent to PUT /api/settings as they change. */
 export class ExportPanel {
   /**
    * @param {(design: object) => void} onDesign  called with each updated design
@@ -130,6 +131,8 @@ export class ExportPanel {
     this.field("align").disabled = fit;
     this.field("scale").disabled = fit;
     this.field("margin").disabled = !fit;
+    this.field("offset_x").disabled = fit;
+    this.field("offset_y").disabled = fit;
     this.field("travel_rate").disabled = this.rapid.checked;
   }
 

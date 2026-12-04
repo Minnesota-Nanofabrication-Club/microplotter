@@ -4,4 +4,4 @@
 remote_name="$1"
 [ "$remote_name" = pi ] || exit 0
 echo "pre-push: running tests"
-uv run pytest -q -x || { echo "pre-push: tests failed, push cancelled"; exit 1; }
+uv run --group docs pytest -q -x || { echo "pre-push: tests failed, push cancelled"; exit 1; }

@@ -197,14 +197,17 @@ def _placement(document: vp.Document, settings: PlotSettings) -> Placement:
     x0, y0, x1, y1 = bounds
 
     if settings.scale_mode == "fit":
+        # One scale for both axes (no distortion): the largest that fits both the width and the
+        # height of the active area, so the limiting side touches the margins and the design is
+        # centred along the other. The offset is ignored: fit always fills the stage.
         avail_w = settings.bed_width - 2 * settings.margin
         avail_h = settings.bed_height - 2 * settings.margin
         w, h = x1 - x0, y1 - y0
         scale = min(avail_w / w if w > 0 else math.inf, avail_h / h if h > 0 else math.inf)
         if math.isinf(scale):
             scale = 1 / PX_PER_MM
-        left = settings.margin + (avail_w - w * scale) / 2 + settings.offset_x
-        bottom = settings.margin + (avail_h - h * scale) / 2 + settings.offset_y
+        left = settings.margin + (avail_w - w * scale) / 2
+        bottom = settings.margin + (avail_h - h * scale) / 2
         f = bottom + scale * y1 if settings.flip_y else bottom - scale * y0
         return Placement(scale, flip * scale, left - scale * x0, f, page)
 

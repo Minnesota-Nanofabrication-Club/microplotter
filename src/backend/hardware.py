@@ -30,7 +30,10 @@ log = logging.getLogger(__name__)
 
 PORT_ALIASES = (("/dev/piezo", "Piezo board (Pico)"), ("/dev/grbl", "GRBL board"))
 
-#: Errors raised by hardware operations; the web API answers them with HTTP 409.
+#: Errors raised by hardware operations (:class:`MachineError` or :class:`PiezoError`);
+#: the web API answers them with HTTP 409.
+#:
+#: :meta hide-value:
 HardwareError = (MachineError, PiezoError)
 
 
